@@ -1,0 +1,143 @@
+import asyncio
+
+import pytest
+
+from myharmony.config.model import CommandStep, WaitForStep
+from myharmony.config.store import load_config
+from myharmony.drivers.base import DriverRegistry
+from myharmony.drivers.fake import FakeDriver
+from myharmony.engine.executor import Executor
+from myharmony.engine.state import StateStore
+from conftest import FIX
+
+
+def make(**driver_kw):
+    cfg = load_config(FIX / "config-basic.yaml")
+    for d in cfg.devices.values():
+        d.power.warmup_ms = 0
+    drv = FakeDriver(**driver_kw)
+    state = StateStore(None)
+    for d in cfg.devices:
+        state.set(d, power="off")
+    ex = Executor(cfg, DriverRegistry([drv]), state)
+    return cfg, drv, state, ex
+
+
+def sent(drv):
+    return [f"{d}.{c}" for op, d, c in drv.calls if op == "send"]
+
+
+async def test_start_activity_updates_state_and_current():
+    cfg, drv, state, ex = make()
+    r = await ex.start_activity("watch_appletv")
+    assert r.ok and r.sent == sent(drv)
+    assert state.current_activity == "watch_appletv"
+    assert state.get("avr").power == "on" and state.get("avr").input == "MediaPlayer"
+
+
+async def test_press_during_switch_waits():
+    cfg, drv, state, ex = make(delay_ms=50)
+    await asyncio.gather(ex.start_activity("watch_appletv"), ex.press("VolumeUp"))
+    assert sent(drv)[-1] == "avr.VolumeUp"
+    assert len(sent(drv)) == 5
+
+
+async def test_wait_for_timeout_aborts():
+    cfg, drv, state, ex = make()
+    cfg.activities["watch_appletv"].on_start = [
+        WaitForStep(device="avr", state="power", equals="on", timeout_ms=300),
+        CommandStep(device="avr", command="Mute"),
+    ]
+    r = await ex.start_activity("watch_appletv")
+    assert r.ok is False and "timeout waiting for avr.power == on" in r.error
+    assert "avr.Mute" not in sent(drv)
+
+
+async def test_wait_for_continue():
+    cfg, drv, state, ex = make()
+    cfg.activities["watch_appletv"].on_start = [
+        WaitForStep(device="avr", state="power", equals="on", timeout_ms=200,
+                    on_timeout="continue"),
+        CommandStep(device="avr", command="Mute"),
+    ]
+    r = await ex.start_activity("watch_appletv")
+    assert r.ok and "avr.Mute" in sent(drv)
+
+
+async def test_wait_for_satisfied():
+    cfg, drv, state, ex = make()
+    drv.states["avr"] = {"power": "on"}
+    cfg.activities["watch_appletv"].on_start = [
+        WaitForStep(device="avr", state="power", equals="on", timeout_ms=1000),
+        CommandStep(device="avr", command="Mute"),
+    ]
+    assert (await ex.start_activity("watch_appletv")).ok
+
+
+async def test_driver_error_stops_run():
+    cfg, drv, state, ex = make(fail_on={"avr.PowerOn"})
+    r = await ex.start_activity("watch_appletv")
+    assert r.ok is False and "avr.PowerOn" in r.error
+    assert sent(drv) == ["tv.PowerToggle"]
+    assert state.get("tv").power == "on"
+    assert state.current_activity is None
+
+
+async def test_hold_repeats_until_up():
+    cfg, drv, state, ex = make()
+    await ex.start_activity("watch_appletv")
+    drv.calls.clear()
+    await ex.button_down("VolumeUp")
+    await asyncio.sleep(0.5)
+    await ex.button_up("VolumeUp")
+    n = sent(drv).count("avr.VolumeUp")
+    await asyncio.sleep(0.3)
+    assert 2 <= n <= 5
+    assert sent(drv).count("avr.VolumeUp") == n
+
+
+async def test_hold_uses_native_hold_when_supported():
+    cfg, drv, state, ex = make(supports_hold=True)
+    await ex.start_activity("watch_appletv")
+    drv.calls.clear()
+    await ex.button_down("VolumeUp")
+    await asyncio.sleep(0.2)
+    await ex.button_up("VolumeUp")
+    assert drv.calls == [("hold_start", "avr", "VolumeUp"), ("hold_stop", "avr", "VolumeUp")]
+
+
+async def test_hold_stops_after_max_hold():
+    cfg, drv, state, ex = make()
+    ex.max_hold_ms = 400
+    await ex.start_activity("watch_appletv")
+    drv.calls.clear()
+    await ex.button_down("VolumeUp")
+    await asyncio.sleep(0.7)
+    n = sent(drv).count("avr.VolumeUp")
+    await asyncio.sleep(0.4)
+    assert n >= 2
+    assert sent(drv).count("avr.VolumeUp") == n
+
+
+async def test_unmapped_button_is_noop():
+    cfg, drv, state, ex = make()
+    r = await ex.press("DirectionUp")
+    assert r.ok and r.sent == []
+
+
+async def test_command_repeat():
+    cfg, drv, state, ex = make()
+    await ex.start_activity("watch_appletv")
+    cfg.activities["watch_appletv"].buttons["Red"] = [
+        CommandStep(device="avr", command="VolumeUp", repeat=3)]
+    drv.calls.clear()
+    await ex.press("Red")
+    assert sent(drv) == ["avr.VolumeUp"] * 3
+
+
+async def test_global_button_starts_activity():
+    cfg, drv, state, ex = make()
+    r = await ex.press("ActivityTV")
+    assert r.ok and state.current_activity == "watch_appletv"
+    await ex.press("Off")
+    assert state.current_activity is None
