@@ -210,6 +210,7 @@ async def web_client(paths, tmp_path):
     (web / "assets").mkdir(parents=True)
     (web / "index.html").write_text("<h1>app</h1>")
     (web / "assets" / "a.js").write_text("console.log(1)")
+    (web / "manifest.webmanifest").write_text("{}")
     (tmp_path / "secret.txt").write_text("do not serve")
     app = create_app(paths[0], paths[1], SECRET, [FakeDriver()], web_dir=web)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
@@ -234,3 +235,8 @@ async def test_web_app_path_traversal(web_client):
     for path in ("/..%2fsecret.txt", "/assets/..%2f..%2fsecret.txt", "/%2e%2e/secret.txt"):
         r = await web_client.get(path)
         assert "do not serve" not in r.text
+
+
+async def test_web_manifest_content_type(web_client):
+    r = await web_client.get("/manifest.webmanifest")
+    assert r.headers["content-type"].startswith("application/manifest+json")

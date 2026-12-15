@@ -12,20 +12,66 @@ permissions:
 
 jobs:
   test:
-    # Public repo: GitHub-hosted runner only, never a self-hosted one (fork PRs).
+    # Public repo: GitHub-hosted runners only, never a self-hosted one (fork PRs).
     runs-on: ubuntu-latest
-    defaults:
-      run:
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: server/.python-version
+      - name: Server lint, tests, audit
         working-directory: server
+        run: |
+          pip install -e '.[dev]'
+          ruff check .
+          pytest -q
+          # pip-audit has no severity threshold: any known advisory fails. An
+          # unfixable one goes in as --ignore-vuln <ID> with a reason and a date.
+          pip-audit --skip-editable
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Web types, tests, build, audit
+        working-directory: web
+        run: |
+          npm ci
+          npm run check
+          npm test
+          npm run build
+          # Dependabot notices a vulnerable dependency; noticing is not blocking.
+          npm audit --audit-level=high
+
+  e2e:
+    # GitHub-hosted: a browser on a self-hosted runner is not wanted (public repo, memory).
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version-file: server/.python-version
-      - run: pip install -e '.[dev]'
-      - run: ruff check .
-      - run: pytest -q
-      # Dependabot notices a vulnerable dependency; noticing is not blocking.
-      # pip-audit has no severity threshold: any known advisory fails. An
-      # unfixable one goes in as --ignore-vuln <ID> with a reason and a date.
-      - run: pip-audit --skip-editable
+      - run: pip install -e server
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the web app and run the end-to-end tests (simulation mode, no devices)
+        working-directory: web
+        env:
+          CI: 'true'
+          PYTHON: python
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run build
+          npm run test:e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: e2e-test-results
+          path: web/test-results/
+          retention-days: 7

@@ -1,0 +1,67 @@
+import { expect, test } from '@playwright/test';
+import { login, sent, startActivity } from './helpers';
+
+test('wrong secret is refused', async ({ page }) => {
+  await page.goto('/');
+  await page.fill('#secret', 'nope');
+  await page.click('button[type=submit]');
+  await expect(page.getByRole('alert')).toHaveText('Wrong secret');
+});
+
+test('starting an activity highlights it and shows in the log', async ({ page }) => {
+  await login(page);
+  await expect(page.getByTestId('simulation-banner')).toBeVisible();
+  await startActivity(page, 'Watch Apple TV');
+  await page.goto('/#/setup');
+  await page.getByRole('tab', { name: 'Log' }).click();
+  await expect(page.getByTestId('send-log')).toContainText('avr: InputMediaPlayer');
+});
+
+test('holding Vol + repeats until release', async ({ page }) => {
+  await login(page);
+  await startActivity(page, 'Watch Apple TV');
+  const before = (await sent(page)).filter((s) => s === 'avr: VolumeUp').length;
+  const vol = page.locator('[data-button="VolumeUp"]');
+  await vol.hover();
+  await page.mouse.down();
+  await page.waitForTimeout(700);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const afterRelease = (await sent(page)).filter((s) => s === 'avr: VolumeUp').length;
+  expect(afterRelease - before).toBeGreaterThanOrEqual(2);
+  await page.waitForTimeout(1000);
+  const later = (await sent(page)).filter((s) => s === 'avr: VolumeUp').length;
+  expect(later).toBe(afterRelease);
+});
+
+test('a tap is one press', async ({ page }) => {
+  await login(page);
+  await startActivity(page, 'Watch Apple TV');
+  const before = (await sent(page)).length;
+  await page.locator('[data-button="Mute"]').click();
+  await expect.poll(async () => (await sent(page)).slice(before)).toEqual(['avr: Mute']);
+});
+
+test('buttons an activity does not use are disabled', async ({ page }) => {
+  await login(page);
+  await startActivity(page, 'Play PS5');
+  await expect(page.locator('[data-button="DirectionUp"]')).toBeDisabled();
+  await expect(page.locator('[data-button="VolumeUp"]')).toBeEnabled();
+});
+
+test('buttons do not zoom, select or open a menu on touch', async ({ page }) => {
+  await login(page);
+  const style = await page.locator('[data-button="Select"]').evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { touch: s.touchAction, select: s.userSelect || s.webkitUserSelect };
+  });
+  expect(style).toEqual({ touch: 'manipulation', select: 'none' });
+});
+
+test('a lost session goes back to the login screen', async ({ page, context }) => {
+  await login(page);
+  await startActivity(page, 'Watch Apple TV');
+  await context.clearCookies();
+  await page.getByRole('button', { name: 'Play PS5', exact: true }).click();
+  await expect(page.locator('#secret')).toBeVisible();
+});
