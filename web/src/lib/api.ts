@@ -1,0 +1,76 @@
+// Talks to the myharmony server. The login cookie rides along (same origin).
+// A 401 anywhere means the session is gone: listeners (the app shell) show the login.
+
+export class Unauthorized extends Error {
+  constructor() { super('login required'); }
+}
+
+export class ApiError extends Error {
+  constructor(public status: number, public detail: string) { super(detail); }
+}
+
+const listeners = new Set<() => void>();
+
+/** Called on every 401. Returns a function that removes the listener. */
+export function onUnauthorized(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+async function request<T>(method: string, path: string, body?: BodyInit,
+                          headers: Record<string, string> = {}): Promise<T> {
+  const res = await fetch(path, { method, body, headers, credentials: 'same-origin' });
+  if (res.status === 401) {
+    listeners.forEach((fn) => fn());
+    throw new Unauthorized();
+  }
+  if (!res.ok) {
+    let detail = res.statusText;
+    try { detail = (await res.json()).detail ?? detail; } catch { /* not JSON */ }
+    throw new ApiError(res.status, String(detail));
+  }
+  if (res.status === 204) return undefined as T;
+  const type = res.headers.get('content-type') ?? '';
+  return (type.includes('json') ? await res.json() : await res.text()) as T;
+}
+
+export const get = <T>(path: string) => request<T>('GET', path);
+
+export const post = <T>(path: string, body?: unknown) =>
+  request<T>('POST', path, body === undefined ? undefined : JSON.stringify(body),
+             body === undefined ? {} : { 'content-type': 'application/json' });
+
+export const putText = (path: string, text: string) =>
+  request<void>('PUT', path, text, { 'content-type': 'text/yaml' });
+
+/** True when the secret was right (the server sets the login cookie). */
+export async function login(secret: string): Promise<boolean> {
+  try {
+    await post('/api/login', { secret });
+    return true;
+  } catch (e) {
+    if (e instanceof Unauthorized) return false;
+    throw e;
+  }
+}
+
+// ---- response shapes (server/src/myharmony/api/app.py) ----
+
+export interface RunResult { ok: boolean; sent: string[]; error: string | null }
+export interface ActivityRef { id: string; name: string }
+export interface RemoteInfo {
+  simulate: boolean;
+  current: string | null;
+  activities: ActivityRef[];
+  buttons: Record<string, { does: string; repeats: boolean }>;
+}
+export interface CheckActivity {
+  id: string; name: string;
+  from_off: string[]; switch_from: Record<string, string[]>; to_off: string[];
+  buttons: Record<string, string | null>;
+}
+export interface CheckData { activities: CheckActivity[]; warnings: string[] }
+export interface SendRecord {
+  at: string; device: string; command: string; driver: string; ok: boolean; error: string | null;
+}
+export interface ImportReport { config: { activities: Record<string, { name: string }> }; warnings: string[] }

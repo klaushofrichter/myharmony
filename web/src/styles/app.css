@@ -1,0 +1,89 @@
+:root {
+  --bg: #111318;
+  --panel: #1b1e25;
+  --key: #262a33;
+  --key-active: #3a404d;
+  --text: #e8eaef;
+  --muted: #8b92a1;
+  --accent: #4f8cff;
+  --danger: #e5484d;
+  --warn: #f5a524;
+  --radius: 14px;
+  color-scheme: dark;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100%;
+}
+
+body {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+           env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* Every pressable thing: no double-tap zoom, no text selection, no long-press menu. */
+button, .key {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  font: inherit;
+  color: inherit;
+  background: var(--key);
+  border: 0;
+  border-radius: var(--radius);
+  min-height: 44px;
+  min-width: 44px;
+  cursor: pointer;
+}
+
+button:active:not(:disabled), .key.pressed { background: var(--key-active); }
+button:disabled { opacity: 0.3; cursor: default; }
+button.primary { background: var(--accent); color: white; }
+
+input, textarea {
+  font: inherit;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--key-active);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.banner {
+  background: var(--warn);
+  color: #1b1300;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 4px 8px;
+}
+
+.error-box {
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  border: 1px solid var(--danger);
+  border-radius: 10px;
+  padding: 10px 12px;
+  white-space: pre-wrap;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  max-width: min(92vw, 520px);
+  background: var(--panel);
+  border: 1px solid var(--key-active);
+  border-radius: 12px;
+  padding: 10px 14px;
+  z-index: 10;
+}
+.toast.bad { border-color: var(--danger); }
