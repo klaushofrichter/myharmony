@@ -54,8 +54,18 @@ def switch_lines(config: Config, source: str | None, target: str | None) -> list
     return [describe_step(config, p.step) for p in plan]
 
 
-def button_map(config: Config, activity: str) -> dict[str, str | None]:
-    """Every remote button -> what it does in this activity (None = nothing)."""
+HOLD_SUFFIX = " (repeats while held)"
+
+
+def repeats_while_held(button: str, steps: list[Step]) -> bool:
+    """Same rule as Executor.button_down: one plain command on a repeating button."""
+    return (button in REPEATING_BUTTONS and len(steps) == 1
+            and isinstance(steps[0], CommandStep) and steps[0].repeat == 1)
+
+
+def button_map(config: Config, activity: str | None) -> dict[str, str | None]:
+    """Every remote button -> what it does in this activity (None = nothing).
+    With no activity only the global buttons do something."""
     out: dict[str, str | None] = {}
     for button in BUTTONS:
         r = resolve_button(config, activity, button)
@@ -66,8 +76,8 @@ def button_map(config: Config, activity: str) -> dict[str, str | None]:
                            else f"→ start {config.activities[r].name}")
         else:
             text = ", ".join(describe_step(config, s) for s in r)
-            if button in REPEATING_BUTTONS and len(r) == 1:
-                text += " (repeats while held)"
+            if repeats_while_held(button, r):
+                text += HOLD_SUFFIX
             out[button] = text
     return out
 
@@ -111,6 +121,22 @@ def check_activities(config: Config) -> list[str]:
                 "switched by hand, the next activity change may turn it the wrong way. "
                 "Discrete on/off codes or a network driver avoid this.")
     return warnings
+
+
+def check_data(config: Config) -> dict:
+    """The same content as report(), as data for the web app."""
+    acts = []
+    for act_id, act in config.activities.items():
+        acts.append({
+            "id": act_id,
+            "name": act.name,
+            "from_off": switch_lines(config, None, act_id),
+            "switch_from": {o: switch_lines(config, o, act_id)
+                            for o in config.activities if o != act_id},
+            "to_off": switch_lines(config, act_id, None),
+            "buttons": button_map(config, act_id),
+        })
+    return {"activities": acts, "warnings": check_activities(config)}
 
 
 def _numbered(lines: list[str], indent: str = "    ") -> list[str]:

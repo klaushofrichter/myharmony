@@ -132,3 +132,15 @@ def test_warning_input_without_warmup(basic_raw):
 
 def test_no_warmup_warning_when_set(basic_raw):
     assert not any(w.startswith("avr: no warm-up") for w in check_activities(cfg(basic_raw)))
+
+
+def test_check_data_shape(basic_raw):
+    from myharmony.simulate import check_data
+    d = check_data(cfg(basic_raw))
+    ps5 = next(a for a in d["activities"] if a["id"] == "play_ps5")
+    assert ps5["name"] == "Play PS5"
+    assert ps5["switch_from"]["watch_appletv"] == ["ps5: PowerOn", "avr: InputGame"]
+    assert ps5["from_off"][0] == "tv: PowerToggle"
+    assert ps5["to_off"] == ["tv: PowerToggle", "avr: PowerOff", "ps5: PowerOff"]
+    assert ps5["buttons"]["DirectionUp"] is None
+    assert "Play PS5: arrows/Select do nothing (no navigation device)" in d["warnings"]

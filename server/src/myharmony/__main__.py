@@ -38,6 +38,7 @@ def serve() -> int:
         drivers=[FakeDriver()],  # real drivers arrive in Plan 3b
         cookie_secure=os.environ.get("MYHARMONY_COOKIE_SECURE", "1") == "1",
         simulate=simulate,
+        web_dir=Path(os.environ["MYHARMONY_WEB_DIR"]) if os.environ.get("MYHARMONY_WEB_DIR") else None,
     )
     uvicorn.run(app, host=host, port=int(port))
     return 0

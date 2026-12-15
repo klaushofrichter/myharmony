@@ -16,12 +16,12 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from myharmony.buttons import REPEATING_BUTTONS
-from myharmony.config.model import CommandStep, Config, DelayStep, WaitForStep
+from myharmony.config.model import Config, DelayStep, WaitForStep
 from myharmony.drivers.base import Driver, DriverError, DriverRegistry
 from myharmony.engine.planner import PlannedStep, plan_fix, plan_switch
 from myharmony.engine.router import resolve_button
 from myharmony.engine.state import StateStore
+from myharmony.simulate import repeats_while_held
 
 log = logging.getLogger(__name__)
 WAIT_POLL_MS = 200
@@ -101,9 +101,7 @@ class Executor:
         async with self._lock:
             await self._stop_hold_locked(button)  # a repeated "down" restarts the hold
             resolved = resolve_button(self.config, self.state.current_activity, button)
-            single = (isinstance(resolved, list) and len(resolved) == 1
-                      and isinstance(resolved[0], CommandStep) and resolved[0].repeat == 1)
-            if button not in REPEATING_BUTTONS or not single:
+            if not isinstance(resolved, list) or not repeats_while_held(button, resolved):
                 return await self._press_locked(button)
             step = resolved[0]
             sent: list[str] = []

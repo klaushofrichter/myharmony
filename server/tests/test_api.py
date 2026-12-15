@@ -182,3 +182,55 @@ async def test_simulation_mode(tmp_path, simulate, ok):
     assert r["ok"] is ok
     if not ok:
         assert r["error"].startswith("no driver for")
+
+
+async def test_remote_buttons_follow_current_activity(client):
+    r = (await client.get("/api/remote", headers=AUTH)).json()
+    assert r["current"] is None and r["simulate"] is False
+    assert set(r["buttons"]) == {"Off", "ActivityTV"}
+    assert {"id": "play_ps5", "name": "Play PS5"} in r["activities"]
+    await client.post("/api/activities/watch_appletv/start", headers=AUTH)
+    r = (await client.get("/api/remote", headers=AUTH)).json()
+    assert r["current"] == "watch_appletv"
+    assert r["buttons"]["VolumeUp"] == {"does": "avr: VolumeUp", "repeats": True}
+    assert r["buttons"]["Mute"] == {"does": "avr: Mute", "repeats": False}
+    assert "Red" not in r["buttons"]
+    assert (await client.get("/api/remote")).status_code == 401
+
+
+async def test_check_endpoint(client):
+    assert (await client.get("/api/check")).status_code == 401
+    d = (await client.get("/api/check", headers=AUTH)).json()
+    assert len(d["activities"]) == 2 and isinstance(d["warnings"], list)
+
+
+@pytest.fixture
+async def web_client(paths, tmp_path):
+    web = tmp_path / "web"
+    (web / "assets").mkdir(parents=True)
+    (web / "index.html").write_text("<h1>app</h1>")
+    (web / "assets" / "a.js").write_text("console.log(1)")
+    (tmp_path / "secret.txt").write_text("do not serve")
+    app = create_app(paths[0], paths[1], SECRET, [FakeDriver()], web_dir=web)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        yield c
+
+
+async def test_web_app_served_without_login(web_client):
+    for path in ("/", "/setup/x"):
+        r = await web_client.get(path)
+        assert r.status_code == 200 and "<h1>app</h1>" in r.text
+    r = await web_client.get("/assets/a.js")
+    assert r.status_code == 200 and r.text == "console.log(1)"
+
+
+async def test_web_app_does_not_shadow_api(web_client):
+    r = await web_client.get("/api/nope", headers=AUTH)
+    assert r.status_code == 404 and r.headers["content-type"].startswith("application/json")
+    assert (await web_client.get("/api/activities")).status_code == 401
+
+
+async def test_web_app_path_traversal(web_client):
+    for path in ("/..%2fsecret.txt", "/assets/..%2f..%2fsecret.txt", "/%2e%2e/secret.txt"):
+        r = await web_client.get(path)
+        assert "do not serve" not in r.text
