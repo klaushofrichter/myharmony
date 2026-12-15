@@ -151,3 +151,34 @@ async def test_put_config_dropping_current_activity_then_fix(client):
                              content=yaml.safe_dump(raw))).status_code == 204
     assert (await client.post("/api/fix", headers=AUTH)).status_code == 200
     assert (await client.get("/api/state", headers=AUTH)).json()["current_activity"] is None
+
+
+async def test_log_lists_sent_commands(client):
+    assert (await client.get("/api/log")).status_code == 401
+    await client.post("/api/activities/watch_appletv/start", headers=AUTH)
+    await client.post("/api/buttons/Mute", headers=AUTH)
+    entries = (await client.get("/api/log", headers=AUTH)).json()["entries"]
+    assert entries[-1]["device"] == "avr" and entries[-1]["command"] == "Mute"
+    assert entries[-1]["ok"] is True and entries[-1]["error"] is None
+
+
+def _esp_config(path):
+    import yaml
+    raw = yaml.safe_load((FIX / "config-basic.yaml").read_text())
+    for dev in raw["devices"].values():
+        dev["drivers"] = ["esp_ir"]
+        dev["commands"] = {k: {"esp_ir": {"code": "x"}} for k in dev["commands"]}
+        dev["power"].pop("warmup_ms", None)
+    path.write_text(yaml.safe_dump(raw))
+
+
+@pytest.mark.parametrize("simulate,ok", [(True, True), (False, False)])
+async def test_simulation_mode(tmp_path, simulate, ok):
+    cfg = tmp_path / "config.yaml"
+    _esp_config(cfg)
+    app = create_app(cfg, tmp_path / "s.json", SECRET, [FakeDriver()], simulate=simulate)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        r = (await c.post("/api/activities/watch_appletv/start", headers=AUTH)).json()
+    assert r["ok"] is ok
+    if not ok:
+        assert r["error"].startswith("no driver for")

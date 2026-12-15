@@ -29,8 +29,10 @@ class Driver(Protocol):
 
 
 class DriverRegistry:
-    def __init__(self, drivers: Iterable[Driver]):
+    def __init__(self, drivers: Iterable[Driver], fallback: Driver | None = None):
+        """fallback (simulation mode) takes any command the device has but no driver maps."""
         self._drivers = {d.name: d for d in drivers}
+        self.fallback = fallback
 
     def get(self, name: str) -> Driver | None:
         return self._drivers.get(name)
@@ -42,6 +44,9 @@ class DriverRegistry:
             drv = self._drivers.get(name)
             if drv is not None and name in mapping:
                 return drv, mapping[name]
+        if self.fallback is not None and command in device.commands:
+            first = device.drivers[0] if device.drivers else ""
+            return self.fallback, mapping.get(first, {})
         raise DriverError(f"no driver for {device_id}.{command}")
 
     def state_drivers(self, device: Device) -> list[Driver]:

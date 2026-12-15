@@ -16,6 +16,7 @@ from myharmony.buttons import BUTTONS
 from myharmony.config.model import Config, ConfigError
 from myharmony.config.store import dump_config_yaml, load_config, parse_config_yaml, save_config
 from myharmony.drivers.base import Driver, DriverRegistry
+from myharmony.drivers.simulated import SimulatedDriver
 from myharmony.engine.executor import Executor, RunResult
 from myharmony.engine.state import StateStore
 from myharmony.importer.harmony import ImportReport, import_harmony
@@ -42,10 +43,12 @@ def session_value(secret: str) -> str:
 
 
 def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterable[Driver],
-               *, cookie_secure: bool = False) -> FastAPI:
+               *, cookie_secure: bool = False, simulate: bool = False) -> FastAPI:
+    """simulate=True: every configured command succeeds without hardware (SimulatedDriver)."""
     config_path, state_path = Path(config_path), Path(state_path)
     config = load_config(config_path) if config_path.exists() else Config(devices={})
-    executor = Executor(config, DriverRegistry(drivers), StateStore.load(state_path))
+    registry = DriverRegistry(drivers, fallback=SimulatedDriver() if simulate else None)
+    executor = Executor(config, registry, StateStore.load(state_path))
     expected_session = session_value(secret)
 
     def require_auth(request: Request) -> None:
@@ -59,6 +62,7 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
 
     app = FastAPI(title="myharmony")
     app.state.executor = executor
+    app.state.simulate = simulate
     auth = [Depends(require_auth)]
 
     @app.get("/healthz")
@@ -105,6 +109,10 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
     async def state():
         return {"current_activity": executor.state.current_activity,
                 "devices": {k: v.model_dump() for k, v in executor.state.all().items()}}
+
+    @app.get("/api/log", dependencies=auth)
+    async def send_log():
+        return {"entries": [r.model_dump() for r in executor.history]}
 
     @app.get("/api/config", dependencies=auth, response_class=PlainTextResponse)
     async def get_config():

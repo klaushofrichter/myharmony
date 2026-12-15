@@ -9,7 +9,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import deque
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel
@@ -29,6 +31,18 @@ class RunResult(BaseModel):
     ok: bool
     sent: list[str] = []
     error: str | None = None
+
+
+class SendRecord(BaseModel):
+    at: str  # ISO-8601 UTC, ends in "Z"
+    device: str
+    command: str
+    driver: str
+    ok: bool
+    error: str | None = None
+
+
+HISTORY_SIZE = 200
 
 
 class _Abort(Exception):
@@ -56,6 +70,7 @@ class Executor:
         self.max_hold_ms = max_hold_ms
         self._lock = asyncio.Lock()
         self._holds: dict[str, _Hold] = {}
+        self.history: deque[SendRecord] = deque(maxlen=HISTORY_SIZE)
 
     # ---- public API -------------------------------------------------------
 
@@ -100,7 +115,7 @@ class Executor:
                 if await drv.hold_start(step.device, action, command=step.command):
                     hold.native = True
                 else:
-                    await drv.send(step.device, action, command=step.command)
+                    await self._send(drv, step.device, action, step.command)
                     sent.append(f"{step.device}.{step.command}")
             except DriverError as e:
                 return RunResult(ok=False, sent=sent, error=str(e))
@@ -164,7 +179,7 @@ class Executor:
                         await self._stop_hold_locked(button)  # safety limit: lost release
                         return
                     if not hold.native:
-                        await hold.driver.send(hold.device, hold.action, command=hold.command)
+                        await self._send(hold.driver, hold.device, hold.action, hold.command)
         except asyncio.CancelledError:
             return
         except Exception as e:  # noqa: BLE001 - never leave a hold running after an error
@@ -172,6 +187,19 @@ class Executor:
             async with self._lock:
                 if self._holds.get(button) is hold:
                     await self._stop_hold_locked(button)
+
+    async def _send(self, drv: Driver, device: str, action: dict[str, Any],
+                    command: str) -> None:
+        """Every driver send goes through here, so the history sees all of them."""
+        at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        try:
+            await drv.send(device, action, command=command)
+        except DriverError as e:
+            self.history.append(SendRecord(at=at, device=device, command=command,
+                                           driver=drv.name, ok=False, error=str(e)))
+            raise
+        self.history.append(SendRecord(at=at, device=device, command=command, driver=drv.name,
+                                       ok=True))
 
     async def _run(self, plan: list[PlannedStep]) -> RunResult:
         sent: list[str] = []
@@ -186,7 +214,7 @@ class Executor:
                     dev = self.config.devices[step.device]
                     drv, action = self.registry.resolve(step.device, dev, step.command)
                     for _ in range(step.repeat):
-                        await drv.send(step.device, action, command=step.command)
+                        await self._send(drv, step.device, action, step.command)
                         sent.append(f"{step.device}.{step.command}")
                     if planned.effect_device is not None:
                         self.state.set(planned.effect_device, source="assumed", **planned.effect)
