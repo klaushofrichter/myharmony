@@ -36,10 +36,10 @@
 {#if error}<p class="error-box" role="alert">{error}</p>{/if}
 {#if report}
   <h4>Activities</h4>
-  <ul>{#each Object.values(report.config.activities) as a (a.name)}<li>{a.name}</li>{/each}</ul>
+  <ul>{#each Object.entries(report.config.activities) as [id, a] (id)}<li>{a.name}</li>{/each}</ul>
   {#if report.warnings.length}
     <h4>Warnings</h4>
-    <ul class="warnings">{#each report.warnings as w (w)}<li>{w}</li>{/each}</ul>
+    <ul class="warnings">{#each report.warnings as w, i (i)}<li>{w}</li>{/each}</ul>
   {/if}
   {#if applied}
     <p class="ok">Imported. The new setup is active.</p>

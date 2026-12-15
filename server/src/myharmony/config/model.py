@@ -121,6 +121,8 @@ class Config(_Model):
                     p.append(f"device '{dev_id}' input '{name}': unknown command '{dev_id}.{cmd}'")
         for act_id, act in self.activities.items():
             where = f"activity '{act_id}'"
+            if act_id == "off":
+                p.append(f"{where}: the id 'off' is reserved for turning everything off")
             for dev_id, target in act.devices.items():
                 dev = self.devices.get(dev_id)
                 if dev is None:

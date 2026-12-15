@@ -19,7 +19,7 @@
 {#if data}
   <h3>Warnings</h3>
   {#if data.warnings.length}
-    <ul class="warnings">{#each data.warnings as w (w)}<li>{w}</li>{/each}</ul>
+    <ul class="warnings">{#each data.warnings as w, i (i)}<li>{w}</li>{/each}</ul>
   {:else}
     <p class="muted">None.</p>
   {/if}

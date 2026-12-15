@@ -50,8 +50,10 @@ def _build(config: Config, states: dict[str, DeviceState], target: str | None,
             continue
         if dev.power.on:
             plan.append(_cmd(dev_id, dev.power.on, power="on"))
-        elif dev.power.toggle and cur.power != "on" and not force:
-            plan.append(_cmd(dev_id, dev.power.toggle, power="on"))  # unknown = assumed off
+        elif (dev.power.toggle and cur.power != "on" and not force
+              and not (dev.power.always_on and cur.power == "unknown")):
+            # unknown = assumed off, except for always-on devices, which are assumed on
+            plan.append(_cmd(dev_id, dev.power.toggle, power="on"))
         else:
             continue
         warmups.append(dev.power.warmup_ms)

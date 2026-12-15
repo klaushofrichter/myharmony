@@ -92,3 +92,10 @@ def test_fix_resends_everything(cfg):
     c = cmds(plan_fix(cfg, "watch_appletv"))
     assert {"avr.PowerOn", "tv.InputHdmi2", "avr.InputMediaPlayer"} <= set(c)
     assert "tv.PowerToggle" not in c
+
+
+def test_always_on_toggle_device_in_unknown_state_is_not_toggled(cfg):
+    cfg.devices["appletv"].commands["PowerToggle"] = {"fake": {}}
+    cfg.devices["appletv"].power.toggle = "PowerToggle"
+    states = {"appletv": DeviceState(), **off("tv", "avr", "ps5")}
+    assert not any(c.startswith("appletv.") for c in cmds(plan_switch(cfg, states, "watch_appletv")))
