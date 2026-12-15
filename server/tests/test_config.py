@@ -86,3 +86,15 @@ def test_save_is_atomic(tmp_path, monkeypatch):
 
 def test_empty_config_is_valid():
     assert Config(devices={}).activities == {}
+
+
+def test_command_without_mapping_for_device_drivers_rejected(tmp_path, basic_raw):
+    basic_raw["devices"]["avr"]["commands"]["Mute"] = {"ble": {}}
+    with pytest.raises(ConfigError, match=r"device 'avr' command 'Mute': no action for its drivers"):
+        load_config(write(tmp_path, basic_raw))
+
+
+def test_device_without_drivers_rejected(tmp_path, basic_raw):
+    basic_raw["devices"]["ps5"]["drivers"] = []
+    with pytest.raises(ConfigError, match=r"device 'ps5': no drivers"):
+        load_config(write(tmp_path, basic_raw))

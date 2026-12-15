@@ -56,11 +56,15 @@ def import_harmony(hub_config: dict, *, renames: dict[str, str] | None = None,
         for cmd in (on, off):  # Harmony keeps some power commands outside the command list
             if cmd and cmd not in names:
                 names.append(cmd)
-        if on and on == off or on == "PowerToggle":
+        toggle = None
+        if on and on == off:  # the same command for on and off is a toggle
+            toggle, on, off = on, None, None
+        if on == "PowerToggle":
             on = None  # a toggle named as "power on" is a toggle, not a discrete on
         if off == "PowerToggle":
             off = None
-        toggle = "PowerToggle" if "PowerToggle" in names and not (on and off) else None
+        if toggle is None and "PowerToggle" in names and not (on and off):
+            toggle = "PowerToggle"
         devices[dev_id] = Device(
             name=name, drivers=[driver],
             power=PowerSpec(on=on, off=off, toggle=toggle, always_on=d["id"] in relative),

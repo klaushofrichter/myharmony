@@ -32,6 +32,11 @@ class ButtonEvent(BaseModel):
     event: Literal["press", "down", "up"] = "press"
 
 
+def _same(a: str, b: str) -> bool:
+    """Constant-time compare that also works for non-ASCII text."""
+    return hmac.compare_digest(a.encode(), b.encode())
+
+
 def session_value(secret: str) -> str:
     return hmac.new(secret.encode(), b"mh-session-v1", hashlib.sha256).hexdigest()
 
@@ -45,10 +50,10 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
 
     def require_auth(request: Request) -> None:
         auth = request.headers.get("authorization", "")
-        if auth.startswith("Bearer ") and hmac.compare_digest(auth[7:], secret):
+        if auth.startswith("Bearer ") and _same(auth[7:], secret):
             return
         cookie = request.cookies.get(COOKIE, "")
-        if cookie and hmac.compare_digest(cookie, expected_session):
+        if cookie and _same(cookie, expected_session):
             return
         raise HTTPException(status_code=401, detail="login required")
 
@@ -62,7 +67,7 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
 
     @app.post("/api/login", status_code=204)
     async def login(body: Login, response: Response):
-        if not hmac.compare_digest(body.secret, secret):
+        if not _same(body.secret, secret):
             raise HTTPException(status_code=401, detail="wrong secret")
         response.set_cookie(COOKIE, expected_session, max_age=COOKIE_MAX_AGE, httponly=True,
                             samesite="lax", secure=cookie_secure)
@@ -112,7 +117,7 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
         except ConfigError as e:
             raise HTTPException(status_code=422, detail=str(e)) from e
         save_config(new, config_path)
-        executor.reload(new)
+        await executor.reload(new)
 
     @app.post("/api/import/harmony", dependencies=auth)
     async def import_hub(request: Request, apply: bool = False) -> ImportReport:
@@ -122,7 +127,7 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
             raise HTTPException(status_code=422, detail=f"cannot import: {e}") from e
         if apply:
             save_config(report.config, config_path)
-            executor.reload(report.config)
+            await executor.reload(report.config)
         return report
 
     return app

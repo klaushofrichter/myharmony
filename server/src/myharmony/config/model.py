@@ -106,6 +106,12 @@ class Config(_Model):
     def problems(self) -> list[str]:
         p: list[str] = []
         for dev_id, dev in self.devices.items():
+            if not dev.drivers:
+                p.append(f"device '{dev_id}': no drivers")
+            for cmd, mapping in dev.commands.items():
+                if dev.drivers and not any(d in mapping for d in dev.drivers):
+                    p.append(f"device '{dev_id}' command '{cmd}': no action for its drivers "
+                             f"{dev.drivers}")
             for field in ("on", "off", "toggle"):
                 cmd = getattr(dev.power, field)
                 if cmd is not None and cmd not in dev.commands:

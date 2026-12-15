@@ -80,3 +80,13 @@ def test_power_action_missing_from_commands_is_added(hub):
     assert dev.power.toggle == "PowerToggle" and dev.power.on is None
     assert dev.power.off == "Sleep"
     assert {"PowerToggle", "Sleep", "Home"} <= set(dev.commands)
+
+
+def test_same_on_and_off_command_is_toggle(hub):
+    hub["data"]["device"].append({
+        "id": "6", "label": "Old Amp", "powerFeatures": {
+            "PowerOnActions": [{"IRCommandName": "Power"}],
+            "PowerOffActions": [{"IRCommandName": "Power"}]},
+        "controlGroup": [{"name": "G", "function": [{"name": "Power"}]}]})
+    p = import_harmony(hub).config.devices["old_amp"].power
+    assert (p.on, p.off, p.toggle) == (None, None, "Power")

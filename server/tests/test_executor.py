@@ -140,3 +140,81 @@ async def test_global_button_starts_activity():
     assert r.ok and state.current_activity == "watch_appletv"
     await ex.press("Off")
     assert state.current_activity is None
+
+
+async def test_restart_current_activity_skips_on_start():
+    cfg, drv, _, ex = make()
+    cfg.activities["watch_appletv"].on_start = [CommandStep(device="avr", command="Mute")]
+    await ex.start_activity("watch_appletv")
+    drv.calls.clear()
+    r = await ex.start_activity("watch_appletv")
+    assert r.ok and sent(drv) == []
+
+
+async def test_off_when_off_skips_off_steps_but_still_powers_off_known_on():
+    cfg, drv, state, ex = make()
+    cfg.off_steps = [CommandStep(device="avr", command="Mute")]
+    state.set("avr", power="on")
+    r = await ex.start_activity(None)
+    assert sent(drv) == ["avr.PowerOff"] and r.ok
+
+
+async def test_overlapping_downs_leave_no_running_hold():
+    _, drv, _, ex = make(delay_ms=30)
+    await ex.start_activity("watch_appletv")
+    drv.calls.clear()
+    await asyncio.gather(ex.button_down("VolumeUp"), ex.button_down("VolumeUp"))
+    await asyncio.sleep(0.2)
+    await ex.button_up("VolumeUp")
+    n = sent(drv).count("avr.VolumeUp")
+    await asyncio.sleep(0.5)
+    assert sent(drv).count("avr.VolumeUp") == n
+
+
+async def test_overlapping_native_downs_are_all_stopped():
+    _, drv, _, ex = make(supports_hold=True)
+    await ex.start_activity("watch_appletv")
+    drv.calls.clear()
+    await asyncio.gather(ex.button_down("VolumeUp"), ex.button_down("VolumeUp"))
+    await ex.button_up("VolumeUp")
+    ops = [op for op, _, _ in drv.calls]
+    assert ops.count("hold_start") == ops.count("hold_stop") == 2
+
+
+async def test_activity_switch_ends_holds():
+    _, drv, _, ex = make()
+    await ex.start_activity("watch_appletv")
+    await ex.button_down("VolumeUp")
+    await ex.start_activity("play_ps5")
+    n = sent(drv).count("avr.VolumeUp")
+    await asyncio.sleep(0.5)
+    assert sent(drv).count("avr.VolumeUp") == n
+
+
+async def test_native_hold_stopped_before_switch_commands():
+    _, drv, _, ex = make(supports_hold=True)
+    await ex.start_activity("watch_appletv")
+    drv.calls.clear()
+    await ex.button_down("VolumeUp")
+    await ex.start_activity("play_ps5")
+    assert drv.calls[1] == ("hold_stop", "avr", "VolumeUp")
+
+
+async def test_reload_dropping_current_activity_resets_it():
+    cfg, _, state, ex = make()
+    await ex.start_activity("watch_appletv")
+    new = cfg.model_copy(deep=True)
+    del new.activities["watch_appletv"]
+    new.global_buttons.pop("ActivityTV")
+    await ex.reload(new)
+    assert state.current_activity is None
+    assert (await ex.fix()).ok
+
+
+async def test_reload_waits_for_running_switch():
+    cfg, _, state, ex = make(delay_ms=50)
+    new = cfg.model_copy(deep=True)
+    del new.activities["watch_appletv"]
+    new.global_buttons.pop("ActivityTV")
+    r, _ = await asyncio.gather(ex.start_activity("watch_appletv"), ex.reload(new))
+    assert r.ok and state.current_activity is None

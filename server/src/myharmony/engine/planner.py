@@ -37,7 +37,7 @@ def _cmd(dev_id: str, command: str, **effect) -> PlannedStep:
 
 
 def _build(config: Config, states: dict[str, DeviceState], target: str | None,
-           force: bool) -> list[PlannedStep]:
+           force: bool, include_extras: bool = True) -> list[PlannedStep]:
     wanted = _wanted(config, target)
     plan: list[PlannedStep] = []
     warmups: list[int] = []
@@ -79,15 +79,16 @@ def _build(config: Config, states: dict[str, DeviceState], target: str | None,
             plan.append(_cmd(dev_id, dev.power.toggle, power="off", input=None))
         # toggle-only and unknown: never guess, leave it alone
 
-    if not force:
+    if not force and include_extras:
         extra = config.activities[target].on_start if target is not None else config.off_steps
         plan += [PlannedStep(step=s) for s in extra]
     return plan
 
 
-def plan_switch(config: Config, states: dict[str, DeviceState],
-                target: str | None) -> list[PlannedStep]:
-    return _build(config, states, target, force=False)
+def plan_switch(config: Config, states: dict[str, DeviceState], target: str | None,
+                include_extras: bool = True) -> list[PlannedStep]:
+    """include_extras=False leaves out on_start/off_steps (used when re-entering the same target)."""
+    return _build(config, states, target, force=False, include_extras=include_extras)
 
 
 def plan_fix(config: Config, target: str | None) -> list[PlannedStep]:

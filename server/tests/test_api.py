@@ -126,3 +126,28 @@ async def test_missing_config_file_starts_empty(tmp_path, driver):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
                                  base_url="http://t") as c:
         assert (await c.get("/api/activities", headers=AUTH)).json()["activities"] == []
+
+
+async def test_non_ascii_secret_attempt_is_401(client):
+    assert (await client.post("/api/login", json={"secret": "pässwort"})).status_code == 401
+
+
+async def test_non_ascii_secret_works(tmp_path, driver):
+    app = create_app(tmp_path / "none.yaml", tmp_path / "s.json", "pässwort", [driver])
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                 base_url="http://t") as c:
+        assert (await c.post("/api/login", json={"secret": "pässwort"})).status_code == 204
+        assert (await c.get("/api/activities")).status_code == 200
+
+
+async def test_put_config_dropping_current_activity_then_fix(client):
+    await client.post("/api/activities/watch_appletv/start", headers=AUTH)
+    old = (await client.get("/api/config", headers=AUTH)).text
+    import yaml
+    raw = yaml.safe_load(old)
+    del raw["activities"]["watch_appletv"]
+    raw["global_buttons"].pop("ActivityTV")
+    assert (await client.put("/api/config", headers=AUTH,
+                             content=yaml.safe_dump(raw))).status_code == 204
+    assert (await client.post("/api/fix", headers=AUTH)).status_code == 200
+    assert (await client.get("/api/state", headers=AUTH)).json()["current_activity"] is None
