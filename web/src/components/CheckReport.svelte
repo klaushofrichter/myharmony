@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { get, type CheckData } from '../lib/api';
+  import { errorText, get, type CheckData } from '../lib/api';
   import { stepsText } from '../lib/format';
 
   let { reloadKey = 0 }: { reloadKey?: number } = $props();
@@ -9,7 +9,7 @@
   $effect(() => {
     void reloadKey;
     get<CheckData>('/api/check').then((d) => { data = d; failed = ''; })
-      .catch((e) => { failed = String(e?.message ?? e); });
+      .catch((e) => { failed = errorText(e); });
   });
 
   const nameOf = (id: string) => data?.activities.find((a) => a.id === id)?.name ?? id;
@@ -49,7 +49,7 @@
 {/if}
 
 <style>
-  .warnings { padding-left: 18px; color: var(--warn); }
+  .warnings { padding-left: 18px; }
   .warnings li { margin-bottom: 6px; }
   details { background: var(--panel); border-radius: 12px; padding: 10px 14px; margin-bottom: 8px; }
   summary { cursor: pointer; font-weight: 600; }
@@ -57,5 +57,4 @@
   pre { margin: 0; white-space: pre-wrap; font-size: 13px; }
   table { font-size: 13px; border-collapse: collapse; }
   td { padding: 2px 12px 2px 0; vertical-align: top; }
-  .muted { color: var(--muted); font-size: 13px; }
 </style>

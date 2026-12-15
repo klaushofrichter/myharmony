@@ -9,7 +9,7 @@ import re
 
 from pydantic import BaseModel
 
-from myharmony.config.model import Activity, Config, Device, DeviceTarget, PowerSpec
+from myharmony.config.model import OFF, Activity, Config, Device, DeviceTarget, PowerSpec
 
 NAV_ROLES = ("ControlsAppleTVActivityRole", "PlayMovieActivityRole",
              "PlayGameActivityRole", "SmartTVActivityRole")
@@ -25,10 +25,9 @@ def slug(label: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")
 
 
-def _unique_id(name: str, taken: set[str], fallback: str, kind: str,
-               warnings: list[str]) -> str:
-    """slug(name), with a numeric suffix when that id is already taken."""
-    base = slug(name) or fallback
+def _unique_id(name: str, taken: set[str], kind: str, warnings: list[str]) -> str:
+    """slug(name) (or `kind` if that is empty), with a numeric suffix when already taken."""
+    base = slug(name) or kind
     new, n = base, 2
     while new in taken:
         new, n = f"{base}_{n}", n + 1
@@ -60,7 +59,7 @@ def import_harmony(hub_config: dict, *, renames: dict[str, str] | None = None,
 
     for d in data.get("device", []):
         name = label(d["label"])
-        dev_id = _unique_id(name, set(devices), "device", "device", warnings)
+        dev_id = _unique_id(name, set(devices), "device", warnings)
         hub_ids[d["id"]] = dev_id
         names = [f["name"] for g in d.get("controlGroup", []) for f in g.get("function", [])]
         pf = d.get("powerFeatures") or {}
@@ -85,12 +84,12 @@ def import_harmony(hub_config: dict, *, renames: dict[str, str] | None = None,
         )
 
     activities: dict[str, Activity] = {}
-    taken_acts = {"off"}  # reserved for turning everything off
+    taken_acts = {OFF}
     for a in data.get("activity", []):
         if a.get("id") == "-1":
             continue
         name = label(a["label"])
-        act_id = _unique_id(name, taken_acts, "activity", "activity", warnings)
+        act_id = _unique_id(name, taken_acts, "activity", warnings)
         targets: dict[str, DeviceTarget] = {}
         for hub_dev, f in (a.get("fixit") or {}).items():
             dev_id = hub_ids.get(hub_dev)
@@ -131,5 +130,5 @@ def import_harmony(hub_config: dict, *, renames: dict[str, str] | None = None,
                 warnings.append(f"activity '{act_id}': role {r} ignored")
         activities[act_id] = Activity(name=name, devices=targets, roles=roles)
 
-    config = Config(devices=devices, activities=activities, global_buttons={"Off": "off"})
+    config = Config(devices=devices, activities=activities, global_buttons={"Off": OFF})
     return ImportReport(config=config, warnings=warnings)

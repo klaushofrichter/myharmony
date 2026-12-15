@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, Unauthorized, get, login, onUnauthorized, post, putText } from '../src/lib/api';
+import { ApiError, Unauthorized, errorText, get, login, onUnauthorized, post, putText } from '../src/lib/api';
 
 function stubFetch(status: number, body: unknown = null, contentType = 'application/json') {
   const fn = vi.fn(async (_url: string, _init?: RequestInit) => new Response(
@@ -50,5 +50,15 @@ describe('api client', () => {
     expect(JSON.parse((fn.mock.calls[0][1] as RequestInit).body as string)).toEqual({ secret: 's' });
     stubFetch(401, { detail: 'wrong secret' });
     expect(await login('nope')).toBe(false);
+  });
+});
+
+describe('errorText', () => {
+  it('shows the server detail, an error message, or the value', () => {
+    expect(errorText(new ApiError(422, 'bad yaml'))).toBe('bad yaml');
+    expect(errorText(new SyntaxError('Unexpected token'), 'Not a Harmony export: '))
+      .toBe('Not a Harmony export: Unexpected token');
+    expect(errorText(new ApiError(422, 'bad'), 'ignored: ')).toBe('bad');
+    expect(errorText('boom')).toBe('boom');
   });
 });

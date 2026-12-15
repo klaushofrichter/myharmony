@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { MAIN, extras, label } from '../src/lib/layout';
 
 describe('layout', () => {
-  it('extras are mapped buttons not on the main layout, in remote order', () => {
+  it('extras are mapped buttons not on the main layout, in the order given', () => {
     const b = { does: 'x', repeats: false };
-    expect(extras({ Blue: b, Red: b, VolumeUp: b, Off: b, ActivityTV: b })).toEqual(['Red', 'Blue']);
+    expect(extras({ Off: b, ActivityTV: b, Red: b, Blue: b, VolumeUp: b })).toEqual(['Red', 'Blue']);
   });
 
   it('main layout has the D-pad and volume', () => {

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ApiError, get, putText } from '../lib/api';
+  import { errorText, get, putText } from '../lib/api';
   import { drafts } from '../lib/shared.svelte';
 
   let { onsaved }: { onsaved: () => void } = $props();
@@ -13,7 +13,7 @@
     try {
       drafts.config = await get<string>('/api/config');
     } catch (e) {
-      error = e instanceof ApiError ? e.detail : `Could not load the config: ${String(e)}`;
+      error = errorText(e, 'Could not load the config: ');
     }
   }
 
@@ -24,7 +24,7 @@
       saved = true;
       onsaved();
     } catch (e) {
-      error = e instanceof ApiError ? e.detail : String(e);
+      error = errorText(e);
     } finally {
       busy = false;
     }
@@ -47,6 +47,4 @@
   textarea { width: 100%; min-height: 55vh; font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
   .actions { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
   .actions button { padding: 8px 18px; }
-  .ok { color: #30a46c; }
-  .muted { color: var(--muted); font-size: 13px; }
 </style>

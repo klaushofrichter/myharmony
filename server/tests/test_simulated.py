@@ -1,19 +1,12 @@
 """Simulation mode (any configured command succeeds) and the log of sent commands."""
 
 import pytest
+from conftest import esp_only
 from test_executor import make
 
 from myharmony.config.model import Config
 from myharmony.drivers.base import DriverError, DriverRegistry
 from myharmony.drivers.simulated import SimulatedDriver
-
-
-def esp_only(raw: dict) -> Config:
-    """The basic config as a hardware user would have it: IR codes, no fake driver."""
-    for dev in raw["devices"].values():
-        dev["drivers"] = ["esp_ir"]
-        dev["commands"] = {k: {"esp_ir": {"code": f"{k}-code"}} for k in dev["commands"]}
-    return Config.model_validate(raw)
 
 
 def test_fallback_resolves_any_configured_command(basic_raw):

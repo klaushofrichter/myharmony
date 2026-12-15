@@ -31,6 +31,13 @@ def _wanted(config: Config, target: str | None) -> dict[str, tuple[str, str | No
     return out
 
 
+def _assumed_power(always_on: bool, cur: DeviceState) -> str:
+    """Unknown power counts as off, except for always-on devices, which count as on."""
+    if cur.power != "unknown":
+        return cur.power
+    return "on" if always_on else "off"
+
+
 def _cmd(dev_id: str, command: str, **effect) -> PlannedStep:
     return PlannedStep(step=CommandStep(device=dev_id, command=command),
                        effect=effect, effect_device=dev_id)
@@ -50,9 +57,8 @@ def _build(config: Config, states: dict[str, DeviceState], target: str | None,
             continue
         if dev.power.on:
             plan.append(_cmd(dev_id, dev.power.on, power="on"))
-        elif (dev.power.toggle and cur.power != "on" and not force
-              and not (dev.power.always_on and cur.power == "unknown")):
-            # unknown = assumed off, except for always-on devices, which are assumed on
+        elif (dev.power.toggle and not force
+              and _assumed_power(dev.power.always_on, cur) == "off"):
             plan.append(_cmd(dev_id, dev.power.toggle, power="on"))
         else:
             continue

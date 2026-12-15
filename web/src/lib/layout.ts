@@ -1,17 +1,5 @@
 // Which buttons the Remote page shows where. Names are the Harmony Smart Control
-// buttons (server/src/myharmony/buttons.py), in the same order.
-
-export const BUTTONS = [
-  'Off', 'ActivityMusic', 'ActivityTV', 'ActivityMovie',
-  'SkipBackward', 'Rewind', 'Play', 'Pause', 'FastForward', 'SkipForward',
-  'Record', 'Stop',
-  'Red', 'Green', 'Yellow', 'Blue',
-  'DVR', 'Guide', 'Info', 'Exit', 'Menu',
-  'VolumeUp', 'VolumeDown', 'ChannelUp', 'ChannelDown',
-  'DirectionUp', 'DirectionDown', 'DirectionLeft', 'DirectionRight', 'Select',
-  'Mute', 'Back',
-  ...Array.from({ length: 10 }, (_, i) => `Number${i}`), 'Dash', 'Enter',
-] as const;
+// buttons (server/src/myharmony/buttons.py).
 
 /** Activity buttons: the page shows activities as their own chips instead. */
 const ACTIVITY_KEYS = new Set(['Off', 'ActivityMusic', 'ActivityTV', 'ActivityMovie']);
@@ -32,9 +20,10 @@ export const MAIN: string[][] = [
 
 const ON_MAIN = new Set(MAIN.flat());
 
-/** Mapped buttons that have no fixed place: shown under "More". */
+/** Mapped buttons that have no fixed place: shown under "More", in the server's order
+ * (/api/remote lists buttons in remote order). */
 export function extras(buttons: Record<string, unknown>): string[] {
-  return BUTTONS.filter((b) => b in buttons && !ON_MAIN.has(b) && !ACTIVITY_KEYS.has(b));
+  return Object.keys(buttons).filter((b) => !ON_MAIN.has(b) && !ACTIVITY_KEYS.has(b));
 }
 
 const LABELS: Record<string, string> = {
