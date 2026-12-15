@@ -20,3 +20,15 @@ test('an invalid config is refused and nothing changes', async ({ page }) => {
   await expect(page.getByTestId('config-error')).toContainText('ghost');
   await startActivity(page, 'Play PS5'); // the old config still runs
 });
+
+test('unsaved config edits survive switching tabs', async ({ page }) => {
+  await login(page);
+  await page.goto('/#/setup');
+  await page.getByRole('tab', { name: 'Config' }).click();
+  const editor = page.getByLabel('Configuration (YAML)');
+  await expect(editor).toHaveValue(/watch_appletv/);
+  await editor.fill('# my unsaved edit\n');
+  await page.getByRole('tab', { name: 'Check' }).click();
+  await page.getByRole('tab', { name: 'Config' }).click();
+  await expect(editor).toHaveValue('# my unsaved edit\n');
+});

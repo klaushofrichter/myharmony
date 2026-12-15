@@ -223,6 +223,8 @@ class Executor:
     async def _wait_for(self, step: WaitForStep) -> None:
         deadline = time.monotonic() + step.timeout_ms / 1000
         drivers = self.registry.state_drivers(self.config.devices[step.device])
+        if not drivers and self.registry.fallback is not None:
+            return  # simulation mode: no driver can report state, so assume it was reached
         while True:
             for drv in drivers:
                 st = await drv.get_state(step.device)

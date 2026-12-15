@@ -71,3 +71,21 @@ async def test_history_is_bounded():
     for _ in range(300):
         await ex.press("Mute")
     assert len(ex.history) == 200
+
+
+async def test_simulation_satisfies_wait_for_without_state_driver(basic_raw):
+    """A real config's wait_for steps must not hang or abort in simulation mode."""
+    import time
+
+    from myharmony.engine.executor import Executor
+    from myharmony.engine.state import StateStore
+    basic_raw["activities"]["watch_appletv"]["on_start"] = [
+        {"device": "avr", "state": "power", "equals": "on", "timeout_ms": 3000}]
+    cfg = esp_only(basic_raw)
+    for d in cfg.devices.values():
+        d.power.warmup_ms = 0
+    ex = Executor(cfg, DriverRegistry([], fallback=SimulatedDriver()), StateStore(None))
+    t0 = time.monotonic()
+    result = await ex.start_activity("watch_appletv")
+    assert result.ok, result.error
+    assert time.monotonic() - t0 < 1

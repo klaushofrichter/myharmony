@@ -65,3 +65,14 @@ test('a lost session goes back to the login screen', async ({ page, context }) =
   await page.getByRole('button', { name: 'Play PS5', exact: true }).click();
   await expect(page.locator('#secret')).toBeVisible();
 });
+
+test('the simulation banner appears even if the first check failed', async ({ page }) => {
+  await login(page);
+  let first = true;
+  await page.route('**/api/remote', async (route) => {
+    if (first) { first = false; await route.fulfill({ status: 503, body: 'restarting' }); }
+    else await route.continue();
+  });
+  await page.reload();
+  await expect(page.getByTestId('simulation-banner')).toBeVisible({ timeout: 8000 });
+});

@@ -3,12 +3,14 @@
   import ConfigEditor from '../components/ConfigEditor.svelte';
   import HarmonyImport from '../components/HarmonyImport.svelte';
   import SendLog from '../components/SendLog.svelte';
+  import { drafts } from '../lib/shared.svelte';
 
   const TABS = ['Check', 'Config', 'Import', 'Log'] as const;
   type Tab = (typeof TABS)[number];
   let tab = $state<Tab>('Check');
   let reloadKey = $state(0);
   const changed = () => { reloadKey += 1; };
+  const imported = () => { drafts.config = null; changed(); }; // the editor shows the new config
 </script>
 
 <div class="tabs" role="tablist">
@@ -23,7 +25,7 @@
   {:else if tab === 'Config'}
     <ConfigEditor onsaved={changed} />
   {:else if tab === 'Import'}
-    <HarmonyImport onapplied={changed} />
+    <HarmonyImport onapplied={imported} />
   {:else}
     <SendLog />
   {/if}

@@ -2,18 +2,18 @@
   import { onMount } from 'svelte';
   import { get, onUnauthorized, Unauthorized, type RemoteInfo } from './lib/api';
   import { route } from './lib/router.svelte';
+  import { server } from './lib/shared.svelte';
   import Login from './pages/Login.svelte';
   import Remote from './pages/Remote.svelte';
   import Setup from './pages/Setup.svelte';
 
   // unknown until the first answer, so the login screen never flashes for a logged-in user
   let status = $state<'checking' | 'login' | 'ok'>('checking');
-  let simulate = $state(false);
 
   async function probe() {
     try {
       const info = await get<RemoteInfo>('/api/remote');
-      simulate = info.simulate;
+      server.simulate = info.simulate;
       status = 'ok';
     } catch (e) {
       if (!(e instanceof Unauthorized)) status = 'ok'; // server trouble: pages show it
@@ -30,7 +30,7 @@
 {#if status === 'login'}
   <Login onsuccess={probe} />
 {:else if status === 'ok'}
-  {#if simulate}
+  {#if server.simulate}
     <div class="banner" data-testid="simulation-banner">Simulation: nothing is sent to devices</div>
   {/if}
   <nav class="tabs">

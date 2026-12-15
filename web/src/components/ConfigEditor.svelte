@@ -1,21 +1,26 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ApiError, get, putText } from '../lib/api';
+  import { drafts } from '../lib/shared.svelte';
 
   let { onsaved }: { onsaved: () => void } = $props();
-  let text = $state('');
   let error = $state('');
   let saved = $state(false);
   let busy = $state(false);
 
   async function load() {
-    text = await get<string>('/api/config');
+    error = '';
+    try {
+      drafts.config = await get<string>('/api/config');
+    } catch (e) {
+      error = e instanceof ApiError ? e.detail : `Could not load the config: ${String(e)}`;
+    }
   }
 
   async function save() {
     busy = true; error = ''; saved = false;
     try {
-      await putText('/api/config', text);
+      await putText('/api/config', drafts.config ?? '');
       saved = true;
       onsaved();
     } catch (e) {
@@ -25,11 +30,11 @@
     }
   }
 
-  onMount(load);
+  onMount(() => { if (drafts.config === null) load(); });
 </script>
 
 <p class="muted">The whole setup as YAML. Saving checks it first; if anything is wrong, nothing changes.</p>
-<textarea bind:value={text} spellcheck="false" aria-label="Configuration (YAML)"
+<textarea bind:value={drafts.config} spellcheck="false" aria-label="Configuration (YAML)"
           oninput={() => (saved = false)}></textarea>
 <div class="actions">
   <button class="primary" onclick={save} disabled={busy}>Save</button>

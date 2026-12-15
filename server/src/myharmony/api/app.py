@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from myharmony.buttons import BUTTONS
@@ -24,6 +24,28 @@ from myharmony.simulate import HOLD_SUFFIX, button_map, check_data
 
 COOKIE = "mh_session"
 COOKIE_MAX_AGE = 400 * 24 * 3600
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+def cross_site_write(request: Request) -> bool:
+    """A cookie-authenticated write sent by a page on another site (CSRF).
+
+    SameSite=Lax already stops other *sites*, but not sibling hosts under the same
+    parent domain. Browsers say where a request came from (Sec-Fetch-Site, Origin);
+    clients without those headers (curl, the ESP32) are not browsers and pass.
+    """
+    if request.method in SAFE_METHODS or not request.url.path.startswith("/api/"):
+        return False
+    if request.headers.get("authorization", "").startswith("Bearer "):
+        return False
+    fetch_site = request.headers.get("sec-fetch-site")
+    if fetch_site is not None and fetch_site not in ("same-origin", "none"):
+        return True
+    origin = request.headers.get("origin")
+    if origin is not None:
+        host = request.headers.get("host", "")
+        return origin.split("://", 1)[-1] != host
+    return False
 
 
 class Login(BaseModel):
@@ -64,6 +86,12 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
         raise HTTPException(status_code=401, detail="login required")
 
     app = FastAPI(title="myharmony")
+
+    @app.middleware("http")
+    async def refuse_cross_site_writes(request: Request, call_next):
+        if cross_site_write(request):
+            return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
+        return await call_next(request)
     app.state.executor = executor
     app.state.simulate = simulate
     auth = [Depends(require_auth)]

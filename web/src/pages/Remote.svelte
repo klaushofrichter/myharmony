@@ -3,6 +3,8 @@
   import { get, post, Unauthorized, type RemoteInfo, type RunResult } from '../lib/api';
   import { holdable } from '../lib/actions';
   import type { ButtonEvent } from '../lib/hold';
+  import { orderedSender } from '../lib/sender';
+  import { server } from '../lib/shared.svelte';
   import { CHANNEL, DPAD, NAV_ROW, TRANSPORT, VOLUME, extras, label } from '../lib/layout';
   import Toast from '../components/Toast.svelte';
 
@@ -20,6 +22,7 @@
   async function refresh() {
     try {
       info = await get<RemoteInfo>('/api/remote');
+      server.simulate = info.simulate;
     } catch (e) {
       if (!(e instanceof Unauthorized)) show('Server not reachable', true);
     }
@@ -42,8 +45,11 @@
     await refresh();
   }
 
+  const postButton = orderedSender((event: ButtonEvent, name: string) =>
+    post<RunResult>(`/api/buttons/${name}`, { event }));
+
   function send(event: ButtonEvent, name: string) {
-    run(() => post<RunResult>(`/api/buttons/${name}`, { event }));
+    run(() => postButton(event, name));
   }
 
   const can = (name: string) => !!info?.buttons[name];

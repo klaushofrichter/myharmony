@@ -240,3 +240,37 @@ async def test_web_app_path_traversal(web_client):
 async def test_web_manifest_content_type(web_client):
     r = await web_client.get("/manifest.webmanifest")
     assert r.headers["content-type"].startswith("application/manifest+json")
+
+
+async def _cookie_client(client):
+    r = await client.post("/api/login", json={"secret": SECRET})
+    assert r.status_code == 204
+    return client
+
+
+@pytest.mark.parametrize("headers", [
+    {"Origin": "https://evil.example"},
+    {"Sec-Fetch-Site": "cross-site"},
+    {"Sec-Fetch-Site": "same-site", "Origin": "https://other.example"},
+])
+async def test_cookie_writes_from_other_sites_are_refused(client, headers):
+    c = await _cookie_client(client)
+    assert (await c.post("/api/buttons/Mute", headers=headers)).status_code == 403
+    assert (await c.put("/api/config", content="version: 1", headers=headers)).status_code == 403
+
+
+async def test_cookie_writes_from_same_origin_are_allowed(client):
+    c = await _cookie_client(client)
+    ok = {"Origin": "http://t", "Sec-Fetch-Site": "same-origin"}
+    assert (await c.post("/api/fix", headers=ok)).status_code == 200
+    assert (await c.post("/api/fix")).status_code == 200  # no browser headers: curl with cookie
+
+
+async def test_bearer_requests_skip_the_origin_check(client):
+    r = await client.post("/api/fix", headers={**AUTH, "Origin": "https://evil.example"})
+    assert r.status_code == 200
+
+
+async def test_reads_are_not_origin_checked(client):
+    c = await _cookie_client(client)
+    assert (await c.get("/api/state", headers={"Sec-Fetch-Site": "cross-site"})).status_code == 200
