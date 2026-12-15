@@ -1,0 +1,95 @@
+"""Turn "go to activity X" into the shortest list of steps (Harmony-style diff)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import BaseModel
+
+from myharmony.config.model import CommandStep, Config, DelayStep, Step
+from myharmony.engine.state import DeviceState
+
+
+class PlannedStep(BaseModel):
+    step: Step
+    effect: dict[str, Any] = {}
+    effect_device: str | None = None
+
+
+def _wanted(config: Config, target: str | None) -> dict[str, tuple[str, str | None]]:
+    """device id -> (wanted power, wanted input) for every configured device."""
+    act = config.activities[target] if target is not None else None
+    out = {}
+    for dev_id, dev in config.devices.items():
+        t = act.devices.get(dev_id) if act else None
+        if t is not None and t.power == "on":
+            out[dev_id] = ("on", t.input)
+        elif dev.power.always_on:
+            out[dev_id] = ("keep", None)
+        else:
+            out[dev_id] = ("off", None)
+    return out
+
+
+def _cmd(dev_id: str, command: str, **effect) -> PlannedStep:
+    return PlannedStep(step=CommandStep(device=dev_id, command=command),
+                       effect=effect, effect_device=dev_id)
+
+
+def _build(config: Config, states: dict[str, DeviceState], target: str | None,
+           force: bool) -> list[PlannedStep]:
+    wanted = _wanted(config, target)
+    plan: list[PlannedStep] = []
+    warmups: list[int] = []
+
+    for dev_id, (power, _) in wanted.items():
+        if power != "on":
+            continue
+        dev, cur = config.devices[dev_id], states.get(dev_id, DeviceState())
+        if cur.power == "on" and not force:
+            continue
+        if dev.power.on:
+            plan.append(_cmd(dev_id, dev.power.on, power="on"))
+        elif dev.power.toggle and cur.power != "on" and not force:
+            plan.append(_cmd(dev_id, dev.power.toggle, power="on"))  # unknown = assumed off
+        else:
+            continue
+        warmups.append(dev.power.warmup_ms)
+
+    if warmups and max(warmups) > 0:
+        plan.append(PlannedStep(step=DelayStep(delay_ms=max(warmups))))
+
+    for dev_id, (power, inp) in wanted.items():
+        if power != "on" or inp is None:
+            continue
+        cur = states.get(dev_id, DeviceState())
+        if cur.input == inp and not force:
+            continue
+        plan.append(_cmd(dev_id, config.devices[dev_id].inputs[inp], input=inp))
+
+    for dev_id, (power, _) in wanted.items():
+        if power != "off":
+            continue
+        dev, cur = config.devices[dev_id], states.get(dev_id, DeviceState())
+        if cur.power == "off" and not force:
+            continue
+        if dev.power.off:
+            plan.append(_cmd(dev_id, dev.power.off, power="off", input=None))
+        elif dev.power.toggle and cur.power == "on" and not force:
+            plan.append(_cmd(dev_id, dev.power.toggle, power="off", input=None))
+        # toggle-only and unknown: never guess, leave it alone
+
+    if not force:
+        extra = config.activities[target].on_start if target is not None else config.off_steps
+        plan += [PlannedStep(step=s) for s in extra]
+    return plan
+
+
+def plan_switch(config: Config, states: dict[str, DeviceState],
+                target: str | None) -> list[PlannedStep]:
+    return _build(config, states, target, force=False)
+
+
+def plan_fix(config: Config, target: str | None) -> list[PlannedStep]:
+    """Harmony's "Help": resend the whole target state; toggle-only power is never resent."""
+    return _build(config, {}, target, force=True)
