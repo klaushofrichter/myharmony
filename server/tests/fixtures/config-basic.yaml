@@ -1,0 +1,62 @@
+version: 1
+devices:
+  tv:
+    name: LG TV
+    drivers: [fake]
+    power: {toggle: PowerToggle}
+    inputs: {HDMI2: InputHdmi2}
+    commands:
+      PowerToggle: {fake: {}}
+      InputHdmi2: {fake: {}}
+      VolumeUp: {fake: {}}
+  avr:
+    name: Denon AV Receiver
+    drivers: [fake]
+    power: {"on": PowerOn, "off": PowerOff, warmup_ms: 3000}
+    inputs: {MediaPlayer: InputMediaPlayer, Game: InputGame}
+    commands:
+      PowerOn: {fake: {}}
+      PowerOff: {fake: {}}
+      InputMediaPlayer: {fake: {}}
+      InputGame: {fake: {}}
+      VolumeUp: {fake: {}}
+      VolumeDown: {fake: {}}
+      Mute: {fake: {}}
+  appletv:
+    name: Apple TV
+    drivers: [fake]
+    power: {always_on: true}
+    commands:
+      DirectionUp: {fake: {}}
+      DirectionDown: {fake: {}}
+      DirectionLeft: {fake: {}}
+      DirectionRight: {fake: {}}
+      Select: {fake: {}}
+      Menu: {fake: {}}
+      Play: {fake: {}}
+      Pause: {fake: {}}
+  ps5:
+    name: PlayStation 5
+    drivers: [fake]
+    power: {"on": PowerOn, "off": PowerOff}
+    commands:
+      PowerOn: {fake: {}}
+      PowerOff: {fake: {}}
+activities:
+  watch_appletv:
+    name: Watch Apple TV
+    devices:
+      tv: {power: "on", input: HDMI2}
+      avr: {power: "on", input: MediaPlayer}
+      appletv: {power: "on"}
+    roles: {volume: avr, navigation: appletv, transport: appletv}
+  play_ps5:
+    name: Play PS5
+    devices:
+      tv: {power: "on", input: HDMI2}
+      avr: {power: "on", input: Game}
+      ps5: {power: "on"}
+    roles: {volume: avr}
+global_buttons:
+  "Off": "off"
+  ActivityTV: watch_appletv
