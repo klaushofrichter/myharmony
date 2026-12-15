@@ -1,0 +1,94 @@
+import pytest
+from conftest import FIX
+
+from myharmony.config.model import CommandStep, DelayStep
+from myharmony.config.store import load_config
+from myharmony.engine.planner import plan_fix, plan_switch
+from myharmony.engine.state import DeviceState
+
+
+@pytest.fixture
+def cfg():
+    return load_config(FIX / "config-basic.yaml")
+
+
+def cmds(plan):
+    out = []
+    for p in plan:
+        s = p.step
+        if isinstance(s, DelayStep):
+            out.append(f"delay:{s.delay_ms}")
+        elif isinstance(s, CommandStep):
+            out.append(f"{s.device}.{s.command}")
+        else:
+            out.append(f"wait:{s.device}")
+    return out
+
+
+def off(*ids):
+    return {i: DeviceState(power="off") for i in ids}
+
+
+WATCHING = {
+    "tv": DeviceState(power="on", input="HDMI2"),
+    "avr": DeviceState(power="on", input="MediaPlayer"),
+    "appletv": DeviceState(power="on"),
+    "ps5": DeviceState(power="off"),
+}
+
+
+def test_start_from_all_off(cfg):
+    plan = plan_switch(cfg, off("tv", "avr", "appletv", "ps5"), "watch_appletv")
+    assert cmds(plan) == ["tv.PowerToggle", "avr.PowerOn", "delay:3000",
+                          "tv.InputHdmi2", "avr.InputMediaPlayer"]
+    assert plan[0].effect == {"power": "on"} and plan[0].effect_device == "tv"
+    assert plan[3].effect == {"input": "HDMI2"}
+
+
+def test_switch_only_changes_difference(cfg):
+    assert cmds(plan_switch(cfg, WATCHING, "play_ps5")) == ["ps5.PowerOn", "avr.InputGame"]
+
+
+def test_same_activity_sends_nothing(cfg):
+    assert plan_switch(cfg, WATCHING, "watch_appletv") == []
+
+
+def test_unknown_toggle_device_toggled_once(cfg):
+    states = {"tv": DeviceState(), **off("avr", "appletv", "ps5")}
+    plan = plan_switch(cfg, states, "watch_appletv")
+    tv = [p for p in plan if p.effect_device == "tv" and p.step.command == "PowerToggle"]
+    assert len(tv) == 1 and tv[0].effect == {"power": "on"}
+
+
+def test_off_skips_unknown_toggle_device_and_always_on(cfg):
+    states = {"tv": DeviceState(), "appletv": DeviceState(power="on"),
+              "avr": DeviceState(power="on"), "ps5": DeviceState(power="off")}
+    c = cmds(plan_switch(cfg, states, None))
+    assert "avr.PowerOff" in c
+    assert not any(x.startswith(("tv.", "appletv.")) for x in c)
+
+
+def test_off_toggles_known_on_toggle_device(cfg):
+    plan = plan_switch(cfg, WATCHING, None)
+    tv = [p for p in plan if p.effect_device == "tv"]
+    assert [cmds([p])[0] for p in tv] == ["tv.PowerToggle"]
+    assert tv[0].effect == {"power": "off", "input": None}
+
+
+def test_discrete_unknown_devices_get_commands(cfg):
+    c = cmds(plan_switch(cfg, {}, "play_ps5"))
+    assert c[:3] == ["tv.PowerToggle", "avr.PowerOn", "ps5.PowerOn"]
+    assert "avr.InputGame" in c and "tv.InputHdmi2" in c
+
+
+def test_on_start_and_off_steps_appended(cfg):
+    cfg.activities["play_ps5"].on_start = [CommandStep(device="avr", command="Mute")]
+    cfg.off_steps = [DelayStep(delay_ms=10)]
+    assert cmds(plan_switch(cfg, WATCHING, "play_ps5"))[-1] == "avr.Mute"
+    assert cmds(plan_switch(cfg, WATCHING, None))[-1] == "delay:10"
+
+
+def test_fix_resends_everything(cfg):
+    c = cmds(plan_fix(cfg, "watch_appletv"))
+    assert {"avr.PowerOn", "tv.InputHdmi2", "avr.InputMediaPlayer"} <= set(c)
+    assert "tv.PowerToggle" not in c

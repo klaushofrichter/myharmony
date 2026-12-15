@@ -1,0 +1,133 @@
+"""HTTP API: activities, buttons, state, config and Harmony import. Auth on every /api route."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import PlainTextResponse
+from pydantic import BaseModel
+
+from myharmony.buttons import BUTTONS
+from myharmony.config.model import Config, ConfigError
+from myharmony.config.store import dump_config_yaml, load_config, parse_config_yaml, save_config
+from myharmony.drivers.base import Driver, DriverRegistry
+from myharmony.engine.executor import Executor, RunResult
+from myharmony.engine.state import StateStore
+from myharmony.importer.harmony import ImportReport, import_harmony
+
+COOKIE = "mh_session"
+COOKIE_MAX_AGE = 400 * 24 * 3600
+
+
+class Login(BaseModel):
+    secret: str
+
+
+class ButtonEvent(BaseModel):
+    event: Literal["press", "down", "up"] = "press"
+
+
+def _same(a: str, b: str) -> bool:
+    """Constant-time compare that also works for non-ASCII text."""
+    return hmac.compare_digest(a.encode(), b.encode())
+
+
+def session_value(secret: str) -> str:
+    return hmac.new(secret.encode(), b"mh-session-v1", hashlib.sha256).hexdigest()
+
+
+def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterable[Driver],
+               *, cookie_secure: bool = False) -> FastAPI:
+    config_path, state_path = Path(config_path), Path(state_path)
+    config = load_config(config_path) if config_path.exists() else Config(devices={})
+    executor = Executor(config, DriverRegistry(drivers), StateStore.load(state_path))
+    expected_session = session_value(secret)
+
+    def require_auth(request: Request) -> None:
+        auth = request.headers.get("authorization", "")
+        if auth.startswith("Bearer ") and _same(auth[7:], secret):
+            return
+        cookie = request.cookies.get(COOKIE, "")
+        if cookie and _same(cookie, expected_session):
+            return
+        raise HTTPException(status_code=401, detail="login required")
+
+    app = FastAPI(title="myharmony")
+    app.state.executor = executor
+    auth = [Depends(require_auth)]
+
+    @app.get("/healthz")
+    async def healthz():
+        return {"ok": True}
+
+    @app.post("/api/login", status_code=204)
+    async def login(body: Login, response: Response):
+        if not _same(body.secret, secret):
+            raise HTTPException(status_code=401, detail="wrong secret")
+        response.set_cookie(COOKIE, expected_session, max_age=COOKIE_MAX_AGE, httponly=True,
+                            samesite="lax", secure=cookie_secure)
+
+    @app.get("/api/activities", dependencies=auth)
+    async def activities():
+        cfg = executor.config
+        return {"activities": [{"id": k, "name": a.name} for k, a in cfg.activities.items()],
+                "current": executor.state.current_activity}
+
+    @app.post("/api/activities/{activity_id}/start", dependencies=auth)
+    async def start(activity_id: str) -> RunResult:
+        if activity_id == "off":
+            return await executor.start_activity(None)
+        if activity_id not in executor.config.activities:
+            raise HTTPException(status_code=404, detail=f"unknown activity '{activity_id}'")
+        return await executor.start_activity(activity_id)
+
+    @app.post("/api/fix", dependencies=auth)
+    async def fix() -> RunResult:
+        return await executor.fix()
+
+    @app.post("/api/buttons/{name}", dependencies=auth)
+    async def button(name: str, body: ButtonEvent | None = None) -> RunResult:
+        if name not in BUTTONS:
+            raise HTTPException(status_code=404, detail=f"unknown button '{name}'")
+        event = body.event if body else "press"
+        if event == "down":
+            return await executor.button_down(name)
+        if event == "up":
+            return await executor.button_up(name)
+        return await executor.press(name)
+
+    @app.get("/api/state", dependencies=auth)
+    async def state():
+        return {"current_activity": executor.state.current_activity,
+                "devices": {k: v.model_dump() for k, v in executor.state.all().items()}}
+
+    @app.get("/api/config", dependencies=auth, response_class=PlainTextResponse)
+    async def get_config():
+        return PlainTextResponse(dump_config_yaml(executor.config), media_type="text/yaml")
+
+    @app.put("/api/config", dependencies=auth, status_code=204)
+    async def put_config(request: Request):
+        try:
+            new = parse_config_yaml((await request.body()).decode())
+        except ConfigError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+        save_config(new, config_path)
+        await executor.reload(new)
+
+    @app.post("/api/import/harmony", dependencies=auth)
+    async def import_hub(request: Request, apply: bool = False) -> ImportReport:
+        try:
+            report = import_harmony(await request.json())
+        except (ConfigError, KeyError, TypeError, ValueError) as e:
+            raise HTTPException(status_code=422, detail=f"cannot import: {e}") from e
+        if apply:
+            save_config(report.config, config_path)
+            await executor.reload(report.config)
+        return report
+
+    return app

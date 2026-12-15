@@ -1,0 +1,210 @@
+"""Runs planned steps against drivers, one run at a time, and keeps state up to date.
+
+Every driver call happens while holding one lock, so commands never interleave:
+activity switches, presses, hold repeats, hold stops and config reloads all queue.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from dataclasses import dataclass
+from typing import Any
+
+from pydantic import BaseModel
+
+from myharmony.buttons import REPEATING_BUTTONS
+from myharmony.config.model import CommandStep, Config, DelayStep, WaitForStep
+from myharmony.drivers.base import Driver, DriverError, DriverRegistry
+from myharmony.engine.planner import PlannedStep, plan_fix, plan_switch
+from myharmony.engine.router import resolve_button
+from myharmony.engine.state import StateStore
+
+log = logging.getLogger(__name__)
+WAIT_POLL_MS = 200
+
+
+class RunResult(BaseModel):
+    ok: bool
+    sent: list[str] = []
+    error: str | None = None
+
+
+class _Abort(Exception):
+    pass
+
+
+@dataclass
+class _Hold:
+    device: str
+    command: str
+    driver: Driver
+    action: dict[str, Any]
+    native: bool
+    started: float
+    task: asyncio.Task | None = None
+
+
+class Executor:
+    def __init__(self, config: Config, registry: DriverRegistry, state: StateStore,
+                 repeat_interval_ms: int = 150, max_hold_ms: int = 10000):
+        self.config = config
+        self.registry = registry
+        self.state = state
+        self.repeat_interval_ms = repeat_interval_ms
+        self.max_hold_ms = max_hold_ms
+        self._lock = asyncio.Lock()
+        self._holds: dict[str, _Hold] = {}
+
+    # ---- public API -------------------------------------------------------
+
+    async def reload(self, config: Config) -> None:
+        async with self._lock:
+            await self._stop_all_holds_locked()
+            self.config = config
+            if self.state.current_activity not in config.activities:
+                self.state.current_activity = None
+            self.state.save()
+
+    async def start_activity(self, target: str | None) -> RunResult:
+        async with self._lock:
+            return await self._start_locked(target)
+
+    async def fix(self) -> RunResult:
+        async with self._lock:
+            await self._stop_all_holds_locked()
+            result = await self._run(plan_fix(self.config, self.state.current_activity))
+            self.state.save()
+            return result
+
+    async def press(self, button: str) -> RunResult:
+        async with self._lock:
+            return await self._press_locked(button)
+
+    async def button_down(self, button: str) -> RunResult:
+        async with self._lock:
+            await self._stop_hold_locked(button)  # a repeated "down" restarts the hold
+            resolved = resolve_button(self.config, self.state.current_activity, button)
+            single = (isinstance(resolved, list) and len(resolved) == 1
+                      and isinstance(resolved[0], CommandStep) and resolved[0].repeat == 1)
+            if button not in REPEATING_BUTTONS or not single:
+                return await self._press_locked(button)
+            step = resolved[0]
+            sent: list[str] = []
+            try:
+                drv, action = self.registry.resolve(
+                    step.device, self.config.devices[step.device], step.command)
+                hold = _Hold(step.device, step.command, drv, action, native=False,
+                             started=time.monotonic())
+                if await drv.hold_start(step.device, action, command=step.command):
+                    hold.native = True
+                else:
+                    await drv.send(step.device, action, command=step.command)
+                    sent.append(f"{step.device}.{step.command}")
+            except DriverError as e:
+                return RunResult(ok=False, sent=sent, error=str(e))
+            hold.task = asyncio.create_task(self._hold_loop(button, hold))
+            self._holds[button] = hold
+            return RunResult(ok=True, sent=sent)
+
+    async def button_up(self, button: str) -> RunResult:
+        async with self._lock:
+            error = await self._stop_hold_locked(button)
+        return RunResult(ok=error is None, error=error)
+
+    # ---- internals (call only while holding the lock) -----------------------
+
+    async def _stop_hold_locked(self, button: str) -> str | None:
+        hold = self._holds.pop(button, None)
+        if hold is None:
+            return None
+        if hold.task is not None and hold.task is not asyncio.current_task():
+            hold.task.cancel()
+        if hold.native:
+            try:
+                await hold.driver.hold_stop(hold.device, hold.action, command=hold.command)
+            except DriverError as e:
+                log.warning("stopping hold of %s failed: %s", button, e)
+                return str(e)
+        return None
+
+    async def _stop_all_holds_locked(self) -> None:
+        for button in list(self._holds):
+            await self._stop_hold_locked(button)
+
+    async def _press_locked(self, button: str) -> RunResult:
+        resolved = resolve_button(self.config, self.state.current_activity, button)
+        if resolved is None:
+            return RunResult(ok=True)
+        if isinstance(resolved, str):
+            return await self._start_locked(None if resolved == "off" else resolved)
+        result = await self._run([PlannedStep(step=s) for s in resolved])
+        self.state.save()
+        return result
+
+    async def _start_locked(self, target: str | None) -> RunResult:
+        await self._stop_all_holds_locked()
+        same = target == self.state.current_activity
+        plan = plan_switch(self.config, self.state.all(), target, include_extras=not same)
+        result = await self._run(plan)
+        if result.ok:
+            self.state.current_activity = target
+        self.state.save()
+        return result
+
+    async def _hold_loop(self, button: str, hold: _Hold) -> None:
+        try:
+            while True:
+                await asyncio.sleep(self.repeat_interval_ms / 1000)
+                async with self._lock:
+                    if self._holds.get(button) is not hold:
+                        return  # replaced or released meanwhile
+                    if (time.monotonic() - hold.started) * 1000 >= self.max_hold_ms:
+                        await self._stop_hold_locked(button)  # safety limit: lost release
+                        return
+                    if not hold.native:
+                        await hold.driver.send(hold.device, hold.action, command=hold.command)
+        except asyncio.CancelledError:
+            return
+        except Exception as e:  # noqa: BLE001 - never leave a hold running after an error
+            log.warning("hold of %s stopped: %s", button, e)
+            async with self._lock:
+                if self._holds.get(button) is hold:
+                    await self._stop_hold_locked(button)
+
+    async def _run(self, plan: list[PlannedStep]) -> RunResult:
+        sent: list[str] = []
+        try:
+            for planned in plan:
+                step = planned.step
+                if isinstance(step, DelayStep):
+                    await asyncio.sleep(step.delay_ms / 1000)
+                elif isinstance(step, WaitForStep):
+                    await self._wait_for(step)
+                else:
+                    dev = self.config.devices[step.device]
+                    drv, action = self.registry.resolve(step.device, dev, step.command)
+                    for _ in range(step.repeat):
+                        await drv.send(step.device, action, command=step.command)
+                        sent.append(f"{step.device}.{step.command}")
+                    if planned.effect_device is not None:
+                        self.state.set(planned.effect_device, source="assumed", **planned.effect)
+        except (DriverError, _Abort) as e:
+            return RunResult(ok=False, sent=sent, error=str(e))
+        return RunResult(ok=True, sent=sent)
+
+    async def _wait_for(self, step: WaitForStep) -> None:
+        deadline = time.monotonic() + step.timeout_ms / 1000
+        drivers = self.registry.state_drivers(self.config.devices[step.device])
+        while True:
+            for drv in drivers:
+                st = await drv.get_state(step.device)
+                if st is not None and st.get(step.state) == step.equals:
+                    return
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            await asyncio.sleep(min(WAIT_POLL_MS / 1000, remaining))
+        if step.on_timeout == "abort":
+            raise _Abort(f"timeout waiting for {step.device}.{step.state} == {step.equals}")

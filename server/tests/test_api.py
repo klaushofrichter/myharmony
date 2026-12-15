@@ -1,0 +1,153 @@
+import json
+
+import httpx
+import pytest
+from conftest import FIX
+
+from myharmony.api.app import create_app
+from myharmony.drivers.fake import FakeDriver
+
+SECRET = "s3cret"
+
+
+@pytest.fixture
+def paths(tmp_path):
+    cfg = tmp_path / "config.yaml"
+    # no warm-up delay: API tests check routing, not timing
+    cfg.write_text((FIX / "config-basic.yaml").read_text().replace("warmup_ms: 3000", "warmup_ms: 0"))
+    return cfg, tmp_path / "state.json"
+
+
+@pytest.fixture
+def driver():
+    return FakeDriver()
+
+
+@pytest.fixture
+async def client(paths, driver):
+    app = create_app(paths[0], paths[1], SECRET, [driver])
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+        yield c
+
+
+AUTH = {"Authorization": f"Bearer {SECRET}"}
+
+
+async def test_healthz_no_auth(client):
+    r = await client.get("/healthz")
+    assert r.status_code == 200 and r.json() == {"ok": True}
+
+
+async def test_requires_auth(client):
+    assert (await client.get("/api/activities")).status_code == 401
+    assert (await client.get("/api/activities",
+                             headers={"Authorization": "Bearer nope"})).status_code == 401
+
+
+async def test_login_sets_cookie_and_wrong_secret_401(client):
+    assert (await client.post("/api/login", json={"secret": "nope"})).status_code == 401
+    r = await client.post("/api/login", json={"secret": SECRET})
+    assert r.status_code == 204 and "mh_session" in r.cookies
+    assert (await client.get("/api/activities")).status_code == 200
+
+
+async def test_bearer_token_works(client):
+    r = await client.get("/api/activities", headers=AUTH)
+    assert r.status_code == 200
+    body = r.json()
+    assert [a["id"] for a in body["activities"]] == ["watch_appletv", "play_ps5"]
+    assert body["current"] is None
+
+
+async def test_start_activity_and_state(client, driver):
+    r = await client.post("/api/activities/play_ps5/start", headers=AUTH)
+    assert r.status_code == 200 and r.json()["ok"] is True
+    st = (await client.get("/api/state", headers=AUTH)).json()
+    assert st["current_activity"] == "play_ps5"
+    assert st["devices"]["avr"]["input"] == "Game"
+    r = await client.post("/api/activities/off/start", headers=AUTH)
+    assert (await client.get("/api/state", headers=AUTH)).json()["current_activity"] is None
+
+
+async def test_unknown_activity_404(client):
+    assert (await client.post("/api/activities/nope/start", headers=AUTH)).status_code == 404
+
+
+async def test_button_press_routes_volume(client, driver):
+    await client.post("/api/activities/watch_appletv/start", headers=AUTH)
+    driver.calls.clear()
+    r = await client.post("/api/buttons/VolumeUp", headers=AUTH, json={"event": "press"})
+    assert r.json()["sent"] == ["avr.VolumeUp"]
+    assert (await client.post("/api/buttons/Purple", headers=AUTH)).status_code == 404
+
+
+async def test_button_down_up(client, driver):
+    await client.post("/api/activities/watch_appletv/start", headers=AUTH)
+    driver.calls.clear()
+    await client.post("/api/buttons/VolumeUp", headers=AUTH, json={"event": "down"})
+    await client.post("/api/buttons/VolumeUp", headers=AUTH, json={"event": "up"})
+    assert ("send", "avr", "VolumeUp") in driver.calls
+
+
+async def test_put_invalid_config_422_keeps_old(client):
+    old = (await client.get("/api/config", headers=AUTH)).text
+    bad = old.replace("input: Game", "input: Phono")
+    r = await client.put("/api/config", headers=AUTH, content=bad)
+    assert r.status_code == 422 and "unknown input 'Phono'" in r.json()["detail"]
+    assert (await client.get("/api/config", headers=AUTH)).text == old
+
+
+async def test_put_config_applies(client, paths):
+    old = (await client.get("/api/config", headers=AUTH)).text
+    new = old.replace("name: Play PS5", "name: Play Games")
+    assert (await client.put("/api/config", headers=AUTH, content=new)).status_code == 204
+    acts = (await client.get("/api/activities", headers=AUTH)).json()["activities"]
+    assert acts[1]["name"] == "Play Games"
+    assert "Play Games" in paths[0].read_text()
+
+
+async def test_import_preview_does_not_save(client, paths):
+    before = paths[0].read_text()
+    hub = json.loads((FIX / "hub-config-small.json").read_text())
+    r = await client.post("/api/import/harmony?apply=false", headers=AUTH, json=hub)
+    assert r.status_code == 200 and "lg_tv" in r.json()["config"]["devices"]
+    assert paths[0].read_text() == before
+
+
+async def test_import_apply_saves(client, paths):
+    hub = json.loads((FIX / "hub-config-small.json").read_text())
+    r = await client.post("/api/import/harmony?apply=true", headers=AUTH, json=hub)
+    assert r.status_code == 200 and "lg_tv" in paths[0].read_text()
+
+
+async def test_missing_config_file_starts_empty(tmp_path, driver):
+    app = create_app(tmp_path / "none.yaml", tmp_path / "s.json", SECRET, [driver])
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                 base_url="http://t") as c:
+        assert (await c.get("/api/activities", headers=AUTH)).json()["activities"] == []
+
+
+async def test_non_ascii_secret_attempt_is_401(client):
+    assert (await client.post("/api/login", json={"secret": "pässwort"})).status_code == 401
+
+
+async def test_non_ascii_secret_works(tmp_path, driver):
+    app = create_app(tmp_path / "none.yaml", tmp_path / "s.json", "pässwort", [driver])
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),
+                                 base_url="http://t") as c:
+        assert (await c.post("/api/login", json={"secret": "pässwort"})).status_code == 204
+        assert (await c.get("/api/activities")).status_code == 200
+
+
+async def test_put_config_dropping_current_activity_then_fix(client):
+    await client.post("/api/activities/watch_appletv/start", headers=AUTH)
+    old = (await client.get("/api/config", headers=AUTH)).text
+    import yaml
+    raw = yaml.safe_load(old)
+    del raw["activities"]["watch_appletv"]
+    raw["global_buttons"].pop("ActivityTV")
+    assert (await client.put("/api/config", headers=AUTH,
+                             content=yaml.safe_dump(raw))).status_code == 204
+    assert (await client.post("/api/fix", headers=AUTH)).status_code == 200
+    assert (await client.get("/api/state", headers=AUTH)).json()["current_activity"] is None
