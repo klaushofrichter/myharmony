@@ -1,10 +1,10 @@
 import json
 
 import pytest
+from conftest import FIX
 
 from myharmony.config.model import Config
 from myharmony.importer.harmony import import_harmony
-from conftest import FIX
 
 
 @pytest.fixture

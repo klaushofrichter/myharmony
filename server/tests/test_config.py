@@ -2,10 +2,10 @@ import os
 
 import pytest
 import yaml
+from conftest import FIX
 
 from myharmony.config.model import Config, ConfigError
 from myharmony.config.store import load_config, save_config
-from conftest import FIX
 
 
 def write(tmp_path, raw):

@@ -56,7 +56,7 @@ class StateStore:
             }
         except FileNotFoundError:
             pass
-        except Exception as e:  # corrupt file: start empty rather than refuse to run
+        except Exception as e:  # noqa: BLE001 - corrupt file: start empty, never refuse to run
             log.warning("ignoring unreadable state file %s: %s", path, e)
             store.current_activity = None
             store._devices = {}

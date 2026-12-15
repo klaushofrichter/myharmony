@@ -1,6 +1,6 @@
 import asyncio
 
-import pytest
+from conftest import FIX
 
 from myharmony.config.model import CommandStep, WaitForStep
 from myharmony.config.store import load_config
@@ -8,7 +8,6 @@ from myharmony.drivers.base import DriverRegistry
 from myharmony.drivers.fake import FakeDriver
 from myharmony.engine.executor import Executor
 from myharmony.engine.state import StateStore
-from conftest import FIX
 
 
 def make(**driver_kw):
@@ -28,7 +27,7 @@ def sent(drv):
 
 
 async def test_start_activity_updates_state_and_current():
-    cfg, drv, state, ex = make()
+    _cfg, drv, state, ex = make()
     r = await ex.start_activity("watch_appletv")
     assert r.ok and r.sent == sent(drv)
     assert state.current_activity == "watch_appletv"
@@ -36,14 +35,14 @@ async def test_start_activity_updates_state_and_current():
 
 
 async def test_press_during_switch_waits():
-    cfg, drv, state, ex = make(delay_ms=50)
+    _cfg, drv, _state, ex = make(delay_ms=50)
     await asyncio.gather(ex.start_activity("watch_appletv"), ex.press("VolumeUp"))
     assert sent(drv)[-1] == "avr.VolumeUp"
     assert len(sent(drv)) == 5
 
 
 async def test_wait_for_timeout_aborts():
-    cfg, drv, state, ex = make()
+    cfg, drv, _state, ex = make()
     cfg.activities["watch_appletv"].on_start = [
         WaitForStep(device="avr", state="power", equals="on", timeout_ms=300),
         CommandStep(device="avr", command="Mute"),
@@ -54,7 +53,7 @@ async def test_wait_for_timeout_aborts():
 
 
 async def test_wait_for_continue():
-    cfg, drv, state, ex = make()
+    cfg, drv, _state, ex = make()
     cfg.activities["watch_appletv"].on_start = [
         WaitForStep(device="avr", state="power", equals="on", timeout_ms=200,
                     on_timeout="continue"),
@@ -65,7 +64,7 @@ async def test_wait_for_continue():
 
 
 async def test_wait_for_satisfied():
-    cfg, drv, state, ex = make()
+    cfg, drv, _state, ex = make()
     drv.states["avr"] = {"power": "on"}
     cfg.activities["watch_appletv"].on_start = [
         WaitForStep(device="avr", state="power", equals="on", timeout_ms=1000),
@@ -75,7 +74,7 @@ async def test_wait_for_satisfied():
 
 
 async def test_driver_error_stops_run():
-    cfg, drv, state, ex = make(fail_on={"avr.PowerOn"})
+    _cfg, drv, state, ex = make(fail_on={"avr.PowerOn"})
     r = await ex.start_activity("watch_appletv")
     assert r.ok is False and "avr.PowerOn" in r.error
     assert sent(drv) == ["tv.PowerToggle"]
@@ -84,7 +83,7 @@ async def test_driver_error_stops_run():
 
 
 async def test_hold_repeats_until_up():
-    cfg, drv, state, ex = make()
+    _cfg, drv, _state, ex = make()
     await ex.start_activity("watch_appletv")
     drv.calls.clear()
     await ex.button_down("VolumeUp")
@@ -97,7 +96,7 @@ async def test_hold_repeats_until_up():
 
 
 async def test_hold_uses_native_hold_when_supported():
-    cfg, drv, state, ex = make(supports_hold=True)
+    _cfg, drv, _state, ex = make(supports_hold=True)
     await ex.start_activity("watch_appletv")
     drv.calls.clear()
     await ex.button_down("VolumeUp")
@@ -107,7 +106,7 @@ async def test_hold_uses_native_hold_when_supported():
 
 
 async def test_hold_stops_after_max_hold():
-    cfg, drv, state, ex = make()
+    _cfg, drv, _state, ex = make()
     ex.max_hold_ms = 400
     await ex.start_activity("watch_appletv")
     drv.calls.clear()
@@ -120,13 +119,13 @@ async def test_hold_stops_after_max_hold():
 
 
 async def test_unmapped_button_is_noop():
-    cfg, drv, state, ex = make()
+    _cfg, _drv, _state, ex = make()
     r = await ex.press("DirectionUp")
     assert r.ok and r.sent == []
 
 
 async def test_command_repeat():
-    cfg, drv, state, ex = make()
+    cfg, drv, _state, ex = make()
     await ex.start_activity("watch_appletv")
     cfg.activities["watch_appletv"].buttons["Red"] = [
         CommandStep(device="avr", command="VolumeUp", repeat=3)]
@@ -136,7 +135,7 @@ async def test_command_repeat():
 
 
 async def test_global_button_starts_activity():
-    cfg, drv, state, ex = make()
+    _cfg, _drv, state, ex = make()
     r = await ex.press("ActivityTV")
     assert r.ok and state.current_activity == "watch_appletv"
     await ex.press("Off")

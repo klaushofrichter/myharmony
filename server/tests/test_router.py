@@ -1,9 +1,9 @@
 import pytest
+from conftest import FIX
 
 from myharmony.config.model import CommandStep
 from myharmony.config.store import load_config
 from myharmony.engine.router import resolve_button
-from conftest import FIX
 
 
 @pytest.fixture

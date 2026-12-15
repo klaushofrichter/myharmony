@@ -1,10 +1,10 @@
 import pytest
+from conftest import FIX
 
 from myharmony.config.model import CommandStep, DelayStep
 from myharmony.config.store import load_config
 from myharmony.engine.planner import plan_fix, plan_switch
 from myharmony.engine.state import DeviceState
-from conftest import FIX
 
 
 @pytest.fixture
