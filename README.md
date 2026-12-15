@@ -32,3 +32,18 @@ cd server
 python3.14 -m venv .venv   # Python version: server/.python-version && .venv/bin/pip install -e '.[dev]'
 .venv/bin/pytest
 ```
+
+## Check a configuration without hardware
+
+```bash
+cd server
+.venv/bin/python -m myharmony check path/to/config.yaml              # every activity
+.venv/bin/python -m myharmony check path/to/config.yaml --activity watch_apple_tv
+```
+
+For each activity this prints what would be sent when starting it from "all
+off", when switching to it from every other activity, and when turning off. It
+also prints what each remote button does and which buttons do nothing, then
+lists warnings such as a missing power-on command, no warm-up time before input
+switching, or devices no activity uses. It uses the same planner as the server,
+so the output matches what the server will send.
