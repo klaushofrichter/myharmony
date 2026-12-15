@@ -1,0 +1,281 @@
+{
+ "data": {
+  "device": [
+   {
+    "id": "1",
+    "label": "LG TV",
+    "manufacturer": "LG",
+    "model": "OLED77CXPUA",
+    "type": "Television",
+    "powerFeatures": {
+     "PowerOnActions": [
+      {
+       "__type": "IRPressAction",
+       "IRCommandName": "PowerOn",
+       "Order": 0
+      }
+     ],
+     "PowerOffActions": [
+      {
+       "__type": "IRPressAction",
+       "IRCommandName": "PowerOff",
+       "Order": 0
+      }
+     ]
+    },
+    "controlGroup": [
+     {
+      "name": "G",
+      "function": [
+       {
+        "name": "PowerOn",
+        "label": "PowerOn",
+        "action": "{\"command\": \"PowerOn\", \"type\": \"IRCommand\", \"deviceId\": \"1\"}"
+       },
+       {
+        "name": "PowerOff",
+        "label": "PowerOff",
+        "action": "{\"command\": \"PowerOff\", \"type\": \"IRCommand\", \"deviceId\": \"1\"}"
+       },
+       {
+        "name": "PowerToggle",
+        "label": "PowerToggle",
+        "action": "{\"command\": \"PowerToggle\", \"type\": \"IRCommand\", \"deviceId\": \"1\"}"
+       },
+       {
+        "name": "InputHdmi2",
+        "label": "InputHdmi2",
+        "action": "{\"command\": \"InputHdmi2\", \"type\": \"IRCommand\", \"deviceId\": \"1\"}"
+       },
+       {
+        "name": "VolumeUp",
+        "label": "VolumeUp",
+        "action": "{\"command\": \"VolumeUp\", \"type\": \"IRCommand\", \"deviceId\": \"1\"}"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "2",
+    "label": "Denon AV Receiver",
+    "manufacturer": "Denon",
+    "model": "AVR-X2700H",
+    "type": "AVReceiver",
+    "powerFeatures": {
+     "PowerOnActions": [
+      {
+       "__type": "IRPressAction",
+       "IRCommandName": "PowerOn",
+       "Order": 0
+      }
+     ],
+     "PowerOffActions": [
+      {
+       "__type": "IRPressAction",
+       "IRCommandName": "PowerOff",
+       "Order": 0
+      }
+     ]
+    },
+    "controlGroup": [
+     {
+      "name": "G",
+      "function": [
+       {
+        "name": "PowerOn",
+        "label": "PowerOn",
+        "action": "{\"command\": \"PowerOn\", \"type\": \"IRCommand\", \"deviceId\": \"2\"}"
+       },
+       {
+        "name": "PowerOff",
+        "label": "PowerOff",
+        "action": "{\"command\": \"PowerOff\", \"type\": \"IRCommand\", \"deviceId\": \"2\"}"
+       },
+       {
+        "name": "InputMediaPlayer",
+        "label": "InputMediaPlayer",
+        "action": "{\"command\": \"InputMediaPlayer\", \"type\": \"IRCommand\", \"deviceId\": \"2\"}"
+       },
+       {
+        "name": "Input8K",
+        "label": "Input8K",
+        "action": "{\"command\": \"Input8K\", \"type\": \"IRCommand\", \"deviceId\": \"2\"}"
+       },
+       {
+        "name": "VolumeUp",
+        "label": "VolumeUp",
+        "action": "{\"command\": \"VolumeUp\", \"type\": \"IRCommand\", \"deviceId\": \"2\"}"
+       },
+       {
+        "name": "VolumeDown",
+        "label": "VolumeDown",
+        "action": "{\"command\": \"VolumeDown\", \"type\": \"IRCommand\", \"deviceId\": \"2\"}"
+       },
+       {
+        "name": "Mute",
+        "label": "Mute",
+        "action": "{\"command\": \"Mute\", \"type\": \"IRCommand\", \"deviceId\": \"2\"}"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "3",
+    "label": "Sony PS4",
+    "manufacturer": "Sony",
+    "model": "PlayStation 4",
+    "type": "GameConsoleWithDvd",
+    "powerFeatures": {
+     "PowerOnActions": null
+    },
+    "controlGroup": [
+     {
+      "name": "G",
+      "function": [
+       {
+        "name": "PowerToggle",
+        "label": "PowerToggle",
+        "action": "{\"command\": \"PowerToggle\", \"type\": \"IRCommand\", \"deviceId\": \"3\"}"
+       },
+       {
+        "name": "DirectionUp",
+        "label": "DirectionUp",
+        "action": "{\"command\": \"DirectionUp\", \"type\": \"IRCommand\", \"deviceId\": \"3\"}"
+       },
+       {
+        "name": "Select",
+        "label": "Select",
+        "action": "{\"command\": \"Select\", \"type\": \"IRCommand\", \"deviceId\": \"3\"}"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "4",
+    "label": "Apple TV",
+    "manufacturer": "Apple",
+    "model": "Apple TV",
+    "type": "Default",
+    "powerFeatures": {},
+    "controlGroup": [
+     {
+      "name": "G",
+      "function": [
+       {
+        "name": "DirectionUp",
+        "label": "DirectionUp",
+        "action": "{\"command\": \"DirectionUp\", \"type\": \"IRCommand\", \"deviceId\": \"4\"}"
+       },
+       {
+        "name": "Select",
+        "label": "Select",
+        "action": "{\"command\": \"Select\", \"type\": \"IRCommand\", \"deviceId\": \"4\"}"
+       },
+       {
+        "name": "Menu",
+        "label": "Menu",
+        "action": "{\"command\": \"Menu\", \"type\": \"IRCommand\", \"deviceId\": \"4\"}"
+       },
+       {
+        "name": "Play",
+        "label": "Play",
+        "action": "{\"command\": \"Play\", \"type\": \"IRCommand\", \"deviceId\": \"4\"}"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "activity": [
+   {
+    "id": "-1",
+    "label": "PowerOff",
+    "fixit": {
+     "1": {
+      "Power": "Off"
+     },
+     "2": {
+      "Power": "Off"
+     },
+     "3": {
+      "Power": "Off"
+     },
+     "4": {
+      "Power": "On",
+      "isRelativePower": true
+     }
+    },
+    "roles": {}
+   },
+   {
+    "id": "10",
+    "label": "Watch TV",
+    "fixit": {
+     "1": {
+      "Power": "On",
+      "Input": "HDMI 2"
+     },
+     "2": {
+      "Power": "On",
+      "Input": "Media Player"
+     },
+     "3": {
+      "Power": "Off"
+     },
+     "4": {
+      "Power": "On",
+      "isRelativePower": true
+     }
+    },
+    "roles": {
+     "VolumeActivityRole": "2",
+     "DisplayActivityRole": "1",
+     "ControlsAppleTVActivityRole": "4"
+    }
+   },
+   {
+    "id": "11",
+    "label": "Play PS4",
+    "fixit": {
+     "1": {
+      "Power": "On",
+      "Input": "HDMI 2"
+     },
+     "2": {
+      "Power": "On",
+      "Input": "8K"
+     },
+     "3": {
+      "Power": "On"
+     },
+     "4": {
+      "Power": "On",
+      "isRelativePower": true
+     }
+    },
+    "roles": {
+     "VolumeActivityRole": "2",
+     "DisplayActivityRole": "1",
+     "PlayGameActivityRole": "3",
+     "KeyboardTextEntryActivityRole": "3"
+    }
+   },
+   {
+    "id": "12",
+    "label": "Listen",
+    "fixit": {
+     "2": {
+      "Power": "On",
+      "Input": "Phono"
+     }
+    },
+    "roles": {
+     "VolumeActivityRole": "2"
+    }
+   }
+  ]
+ }
+}
