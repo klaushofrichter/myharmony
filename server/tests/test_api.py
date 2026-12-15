@@ -151,3 +151,126 @@ async def test_put_config_dropping_current_activity_then_fix(client):
                              content=yaml.safe_dump(raw))).status_code == 204
     assert (await client.post("/api/fix", headers=AUTH)).status_code == 200
     assert (await client.get("/api/state", headers=AUTH)).json()["current_activity"] is None
+
+
+async def test_log_lists_sent_commands(client):
+    assert (await client.get("/api/log")).status_code == 401
+    await client.post("/api/activities/watch_appletv/start", headers=AUTH)
+    await client.post("/api/buttons/Mute", headers=AUTH)
+    entries = (await client.get("/api/log", headers=AUTH)).json()["entries"]
+    assert entries[-1]["device"] == "avr" and entries[-1]["command"] == "Mute"
+    assert entries[-1]["ok"] is True and entries[-1]["error"] is None
+
+
+def _esp_config(path):
+    import yaml
+    raw = yaml.safe_load((FIX / "config-basic.yaml").read_text())
+    for dev in raw["devices"].values():
+        dev["drivers"] = ["esp_ir"]
+        dev["commands"] = {k: {"esp_ir": {"code": "x"}} for k in dev["commands"]}
+        dev["power"].pop("warmup_ms", None)
+    path.write_text(yaml.safe_dump(raw))
+
+
+@pytest.mark.parametrize("simulate,ok", [(True, True), (False, False)])
+async def test_simulation_mode(tmp_path, simulate, ok):
+    cfg = tmp_path / "config.yaml"
+    _esp_config(cfg)
+    app = create_app(cfg, tmp_path / "s.json", SECRET, [FakeDriver()], simulate=simulate)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        r = (await c.post("/api/activities/watch_appletv/start", headers=AUTH)).json()
+    assert r["ok"] is ok
+    if not ok:
+        assert r["error"].startswith("no driver for")
+
+
+async def test_remote_buttons_follow_current_activity(client):
+    r = (await client.get("/api/remote", headers=AUTH)).json()
+    assert r["current"] is None and r["simulate"] is False
+    assert set(r["buttons"]) == {"Off", "ActivityTV"}
+    assert {"id": "play_ps5", "name": "Play PS5"} in r["activities"]
+    await client.post("/api/activities/watch_appletv/start", headers=AUTH)
+    r = (await client.get("/api/remote", headers=AUTH)).json()
+    assert r["current"] == "watch_appletv"
+    assert r["buttons"]["VolumeUp"] == {"does": "avr: VolumeUp", "repeats": True}
+    assert r["buttons"]["Mute"] == {"does": "avr: Mute", "repeats": False}
+    assert "Red" not in r["buttons"]
+    assert (await client.get("/api/remote")).status_code == 401
+
+
+async def test_check_endpoint(client):
+    assert (await client.get("/api/check")).status_code == 401
+    d = (await client.get("/api/check", headers=AUTH)).json()
+    assert len(d["activities"]) == 2 and isinstance(d["warnings"], list)
+
+
+@pytest.fixture
+async def web_client(paths, tmp_path):
+    web = tmp_path / "web"
+    (web / "assets").mkdir(parents=True)
+    (web / "index.html").write_text("<h1>app</h1>")
+    (web / "assets" / "a.js").write_text("console.log(1)")
+    (web / "manifest.webmanifest").write_text("{}")
+    (tmp_path / "secret.txt").write_text("do not serve")
+    app = create_app(paths[0], paths[1], SECRET, [FakeDriver()], web_dir=web)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+        yield c
+
+
+async def test_web_app_served_without_login(web_client):
+    for path in ("/", "/setup/x"):
+        r = await web_client.get(path)
+        assert r.status_code == 200 and "<h1>app</h1>" in r.text
+    r = await web_client.get("/assets/a.js")
+    assert r.status_code == 200 and r.text == "console.log(1)"
+
+
+async def test_web_app_does_not_shadow_api(web_client):
+    r = await web_client.get("/api/nope", headers=AUTH)
+    assert r.status_code == 404 and r.headers["content-type"].startswith("application/json")
+    assert (await web_client.get("/api/activities")).status_code == 401
+
+
+async def test_web_app_path_traversal(web_client):
+    for path in ("/..%2fsecret.txt", "/assets/..%2f..%2fsecret.txt", "/%2e%2e/secret.txt"):
+        r = await web_client.get(path)
+        assert "do not serve" not in r.text
+
+
+async def test_web_manifest_content_type(web_client):
+    r = await web_client.get("/manifest.webmanifest")
+    assert r.headers["content-type"].startswith("application/manifest+json")
+
+
+async def _cookie_client(client):
+    r = await client.post("/api/login", json={"secret": SECRET})
+    assert r.status_code == 204
+    return client
+
+
+@pytest.mark.parametrize("headers", [
+    {"Origin": "https://evil.example"},
+    {"Sec-Fetch-Site": "cross-site"},
+    {"Sec-Fetch-Site": "same-site", "Origin": "https://other.example"},
+])
+async def test_cookie_writes_from_other_sites_are_refused(client, headers):
+    c = await _cookie_client(client)
+    assert (await c.post("/api/buttons/Mute", headers=headers)).status_code == 403
+    assert (await c.put("/api/config", content="version: 1", headers=headers)).status_code == 403
+
+
+async def test_cookie_writes_from_same_origin_are_allowed(client):
+    c = await _cookie_client(client)
+    ok = {"Origin": "http://t", "Sec-Fetch-Site": "same-origin"}
+    assert (await c.post("/api/fix", headers=ok)).status_code == 200
+    assert (await c.post("/api/fix")).status_code == 200  # no browser headers: curl with cookie
+
+
+async def test_bearer_requests_skip_the_origin_check(client):
+    r = await client.post("/api/fix", headers={**AUTH, "Origin": "https://evil.example"})
+    assert r.status_code == 200
+
+
+async def test_reads_are_not_origin_checked(client):
+    c = await _cookie_client(client)
+    assert (await c.get("/api/state", headers={"Sec-Fetch-Site": "cross-site"})).status_code == 200

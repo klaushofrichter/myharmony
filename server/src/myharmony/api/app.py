@@ -9,19 +9,43 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from myharmony.buttons import BUTTONS
 from myharmony.config.model import Config, ConfigError
 from myharmony.config.store import dump_config_yaml, load_config, parse_config_yaml, save_config
 from myharmony.drivers.base import Driver, DriverRegistry
+from myharmony.drivers.simulated import SimulatedDriver
 from myharmony.engine.executor import Executor, RunResult
 from myharmony.engine.state import StateStore
 from myharmony.importer.harmony import ImportReport, import_harmony
+from myharmony.simulate import HOLD_SUFFIX, button_map, check_data
 
 COOKIE = "mh_session"
 COOKIE_MAX_AGE = 400 * 24 * 3600
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+def cross_site_write(request: Request) -> bool:
+    """A cookie-authenticated write sent by a page on another site (CSRF).
+
+    SameSite=Lax already stops other *sites*, but not sibling hosts under the same
+    parent domain. Browsers say where a request came from (Sec-Fetch-Site, Origin);
+    clients without those headers (curl, the ESP32) are not browsers and pass.
+    """
+    if request.method in SAFE_METHODS or not request.url.path.startswith("/api/"):
+        return False
+    if request.headers.get("authorization", "").startswith("Bearer "):
+        return False
+    fetch_site = request.headers.get("sec-fetch-site")
+    if fetch_site is not None and fetch_site not in ("same-origin", "none"):
+        return True
+    origin = request.headers.get("origin")
+    if origin is not None:
+        host = request.headers.get("host", "")
+        return origin.split("://", 1)[-1] != host
+    return False
 
 
 class Login(BaseModel):
@@ -42,10 +66,14 @@ def session_value(secret: str) -> str:
 
 
 def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterable[Driver],
-               *, cookie_secure: bool = False) -> FastAPI:
+               *, cookie_secure: bool = False, simulate: bool = False,
+               web_dir: Path | None = None) -> FastAPI:
+    """simulate=True: every configured command succeeds without hardware (SimulatedDriver).
+    web_dir: the built web app, served without login (the API keeps its auth)."""
     config_path, state_path = Path(config_path), Path(state_path)
     config = load_config(config_path) if config_path.exists() else Config(devices={})
-    executor = Executor(config, DriverRegistry(drivers), StateStore.load(state_path))
+    registry = DriverRegistry(drivers, fallback=SimulatedDriver() if simulate else None)
+    executor = Executor(config, registry, StateStore.load(state_path))
     expected_session = session_value(secret)
 
     def require_auth(request: Request) -> None:
@@ -58,7 +86,14 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
         raise HTTPException(status_code=401, detail="login required")
 
     app = FastAPI(title="myharmony")
+
+    @app.middleware("http")
+    async def refuse_cross_site_writes(request: Request, call_next):
+        if cross_site_write(request):
+            return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
+        return await call_next(request)
     app.state.executor = executor
+    app.state.simulate = simulate
     auth = [Depends(require_auth)]
 
     @app.get("/healthz")
@@ -106,6 +141,24 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
         return {"current_activity": executor.state.current_activity,
                 "devices": {k: v.model_dump() for k, v in executor.state.all().items()}}
 
+    @app.get("/api/remote", dependencies=auth)
+    async def remote():
+        cfg, current = executor.config, executor.state.current_activity
+        buttons = {b: {"does": text.removesuffix(HOLD_SUFFIX),
+                       "repeats": text.endswith(HOLD_SUFFIX)}
+                   for b, text in button_map(cfg, current).items() if text is not None}
+        return {"simulate": simulate, "current": current,
+                "activities": [{"id": k, "name": a.name} for k, a in cfg.activities.items()],
+                "buttons": buttons}
+
+    @app.get("/api/check", dependencies=auth)
+    async def check():
+        return check_data(executor.config)
+
+    @app.get("/api/log", dependencies=auth)
+    async def send_log():
+        return {"entries": [r.model_dump() for r in executor.history]}
+
     @app.get("/api/config", dependencies=auth, response_class=PlainTextResponse)
     async def get_config():
         return PlainTextResponse(dump_config_yaml(executor.config), media_type="text/yaml")
@@ -129,5 +182,20 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
             save_config(report.config, config_path)
             await executor.reload(report.config)
         return report
+
+    @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "DELETE"])
+    async def api_not_found(rest: str):
+        raise HTTPException(status_code=404, detail="not found")
+
+    if web_dir is not None:
+        root = Path(web_dir).resolve()
+
+        @app.get("/{path:path}", include_in_schema=False)
+        async def web_app(path: str):
+            target = (root / path).resolve()
+            if path and target.is_relative_to(root) and target.is_file():
+                return FileResponse(target)
+            # client-side routes and anything unknown get the app shell, never a file outside
+            return FileResponse(root / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app

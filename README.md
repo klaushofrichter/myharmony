@@ -20,17 +20,41 @@ No cloud, no Home Assistant required.
 | Path | What | License |
 |---|---|---|
 | `server/` | Python service: activity engine, device drivers, HTTP API | MIT |
-| `web/` | Web app (setup + remote) — later | MIT |
+| `web/` | Web app: iPhone remote and setup (Svelte) | MIT |
 | `firmware/` | ESP32 firmware (IR, Bluetooth keyboard, remote radio) — later | GPL-2.0 |
 | `deploy/` | Example Kubernetes manifests — later | MIT |
 | `docs/` | Design and plans | MIT |
+
+## Try it without hardware
+
+Simulation mode accepts every command in your setup and sends nothing; the Setup
+page's Log shows what would have been sent.
+
+```bash
+(cd web && npm ci && npm run build)
+cd server
+MYHARMONY_SIMULATE=1 MYHARMONY_SECRET=change-me MYHARMONY_WEB_DIR=../web/dist \
+MYHARMONY_CONFIG=path/to/config.yaml MYHARMONY_STATE=/tmp/myharmony-state.json \
+MYHARMONY_COOKIE_SECURE=0 MYHARMONY_BIND=0.0.0.0:8080 .venv/bin/python -m myharmony
+```
+
+Open `http://<this-computer>:8080` on the phone, log in with the secret, and use
+Share → Add to Home Screen. `MYHARMONY_BIND=0.0.0.0` makes it reachable from the
+LAN; leave it out to keep it on this computer only. `MYHARMONY_COOKIE_SECURE=0` is
+only for plain HTTP like this; the deployed server uses HTTPS.
 
 ## Development
 
 ```bash
 cd server
-python3.14 -m venv .venv   # Python version: server/.python-version && .venv/bin/pip install -e '.[dev]'
+python3.14 -m venv .venv   # Python version: server/.python-version
+.venv/bin/pip install -e '.[dev]'
 .venv/bin/pytest
+
+cd ../web            # Node: web/.nvmrc
+npm ci
+npm test && npm run check
+npm run build && npm run test:e2e   # end-to-end, starts the server in simulation mode
 ```
 
 ## Check a configuration without hardware
