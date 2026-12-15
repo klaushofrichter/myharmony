@@ -4,6 +4,7 @@
   import { route } from './lib/router.svelte';
   import Login from './pages/Login.svelte';
   import Remote from './pages/Remote.svelte';
+  import Setup from './pages/Setup.svelte';
 
   // unknown until the first answer, so the login screen never flashes for a logged-in user
   let status = $state<'checking' | 'login' | 'ok'>('checking');
@@ -40,7 +41,7 @@
     {#if route.page === 'remote'}
       <Remote />
     {:else}
-      <p>Setup</p>
+      <Setup />
     {/if}
   </main>
 {/if}
