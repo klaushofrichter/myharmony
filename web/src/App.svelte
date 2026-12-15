@@ -3,6 +3,7 @@
   import { get, onUnauthorized, Unauthorized, type RemoteInfo } from './lib/api';
   import { route } from './lib/router.svelte';
   import Login from './pages/Login.svelte';
+  import Remote from './pages/Remote.svelte';
 
   // unknown until the first answer, so the login screen never flashes for a logged-in user
   let status = $state<'checking' | 'login' | 'ok'>('checking');
@@ -37,7 +38,7 @@
   </nav>
   <main>
     {#if route.page === 'remote'}
-      <p>Remote</p>
+      <Remote />
     {:else}
       <p>Setup</p>
     {/if}
