@@ -1,0 +1,31 @@
+name: checks
+
+on:
+  pull_request:
+    branches: [main, production]   # Dependabot PRs target main: they must be checked too
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Public repo: GitHub-hosted runner only, never a self-hosted one (fork PRs).
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: server/.python-version
+      - run: pip install -e '.[dev]'
+      - run: ruff check .
+      - run: pytest -q
+      # Dependabot notices a vulnerable dependency; noticing is not blocking.
+      # pip-audit has no severity threshold: any known advisory fails. An
+      # unfixable one goes in as --ignore-vuln <ID> with a reason and a date.
+      - run: pip-audit --skip-editable

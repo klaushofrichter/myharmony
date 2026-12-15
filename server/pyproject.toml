@@ -7,7 +7,7 @@ name = "myharmony"
 version = "0.1.0"
 description = "Local replacement for the Logitech Harmony Hub"
 license = "MIT"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = [
   "pydantic>=2.7",
   "pyyaml>=6",
@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-asyncio>=0.24", "httpx>=0.27", "ruff"]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "httpx>=0.27", "ruff", "pip-audit>=2.7"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/myharmony"]
