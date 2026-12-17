@@ -90,3 +90,36 @@ def test_same_on_and_off_command_is_toggle(hub):
         "controlGroup": [{"name": "G", "function": [{"name": "Power"}]}]})
     p = import_harmony(hub).config.devices["old_amp"].power
     assert (p.on, p.off, p.toggle) == (None, None, "Power")
+
+
+def test_activity_labelled_off_gets_another_id(hub):
+    hub["data"]["activity"][1]["label"] = "Off"
+    rep = import_harmony(hub)
+    assert "off" not in rep.config.activities
+    assert rep.config.activities["off_2"].name == "Off"
+    assert any("'Off'" in w and "off_2" in w for w in rep.warnings)
+
+
+def test_colliding_device_labels_get_distinct_ids(hub):
+    hub["data"]["device"].append({
+        "id": "7", "label": "LG-TV", "powerFeatures": {},
+        "controlGroup": [{"name": "G", "function": [{"name": "Home"}]}]})
+    rep = import_harmony(hub)
+    assert rep.config.devices["lg_tv"].name == "LG TV"
+    assert rep.config.devices["lg_tv_2"].name == "LG-TV"
+    assert any("'LG-TV'" in w and "lg_tv_2" in w for w in rep.warnings)
+
+
+def test_label_without_letters_or_digits_gets_an_id(hub):
+    hub["data"]["device"].append({
+        "id": "8", "label": "★", "powerFeatures": {},
+        "controlGroup": [{"name": "G", "function": [{"name": "Home"}]}]})
+    assert import_harmony(hub).config.devices["device"].name == "★"
+
+
+def test_role_naming_a_missing_device_warns(hub):
+    hub["data"]["activity"][1]["roles"]["VolumeActivityRole"] = "999"
+    rep = import_harmony(hub)
+    act_id = next(iter(rep.config.activities))
+    assert "volume" not in rep.config.activities[act_id].roles
+    assert any("VolumeActivityRole" in w and "999" in w for w in rep.warnings)

@@ -16,12 +16,11 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from myharmony.config.model import Config, DelayStep, WaitForStep
+from myharmony.config.model import OFF, Config, DelayStep, WaitForStep
 from myharmony.drivers.base import Driver, DriverError, DriverRegistry
 from myharmony.engine.planner import PlannedStep, plan_fix, plan_switch
-from myharmony.engine.router import resolve_button
+from myharmony.engine.router import repeats_while_held, resolve_button
 from myharmony.engine.state import StateStore
-from myharmony.simulate import repeats_while_held
 
 log = logging.getLogger(__name__)
 WAIT_POLL_MS = 200
@@ -151,10 +150,8 @@ class Executor:
         if resolved is None:
             return RunResult(ok=True)
         if isinstance(resolved, str):
-            return await self._start_locked(None if resolved == "off" else resolved)
-        result = await self._run([PlannedStep(step=s) for s in resolved])
-        self.state.save()
-        return result
+            return await self._start_locked(None if resolved == OFF else resolved)
+        return await self._run([PlannedStep(step=s) for s in resolved])  # no state change
 
     async def _start_locked(self, target: str | None) -> RunResult:
         await self._stop_all_holds_locked()
@@ -169,7 +166,11 @@ class Executor:
     async def _hold_loop(self, button: str, hold: _Hold) -> None:
         try:
             while True:
-                await asyncio.sleep(self.repeat_interval_ms / 1000)
+                delay = self.repeat_interval_ms / 1000
+                if hold.native:  # nothing to repeat: just wake for the safety limit
+                    elapsed = time.monotonic() - hold.started
+                    delay = max(self.max_hold_ms / 1000 - elapsed, 0.001)
+                await asyncio.sleep(delay)
                 async with self._lock:
                     if self._holds.get(button) is not hold:
                         return  # replaced or released meanwhile
@@ -190,14 +191,16 @@ class Executor:
                     command: str) -> None:
         """Every driver send goes through here, so the history sees all of them."""
         at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        failure: DriverError | None = None
         try:
             await drv.send(device, action, command=command)
         except DriverError as e:
-            self.history.append(SendRecord(at=at, device=device, command=command,
-                                           driver=drv.name, ok=False, error=str(e)))
-            raise
+            failure = e
         self.history.append(SendRecord(at=at, device=device, command=command, driver=drv.name,
-                                       ok=True))
+                                       ok=failure is None,
+                                       error=None if failure is None else str(failure)))
+        if failure is not None:
+            raise failure
 
     async def _run(self, plan: list[PlannedStep]) -> RunResult:
         sent: list[str] = []
@@ -222,9 +225,10 @@ class Executor:
 
     async def _wait_for(self, step: WaitForStep) -> None:
         deadline = time.monotonic() + step.timeout_ms / 1000
-        drivers = self.registry.state_drivers(self.config.devices[step.device])
-        if not drivers and self.registry.fallback is not None:
-            return  # simulation mode: no driver can report state, so assume it was reached
+        device = self.config.devices[step.device]
+        if self.registry.assumes_state(device):
+            return
+        drivers = self.registry.state_drivers(device)
         while True:
             for drv in drivers:
                 st = await drv.get_state(step.device)

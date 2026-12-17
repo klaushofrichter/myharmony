@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { get, type SendRecord } from '../lib/api';
   import { timeOf } from '../lib/format';
+  import { pollWhileVisible } from '../lib/poll';
 
   let entries = $state<SendRecord[]>([]);
 
@@ -9,11 +10,9 @@
     try { entries = (await get<{ entries: SendRecord[] }>('/api/log')).entries; } catch { /* shell handles 401 */ }
   }
 
-  onMount(() => {
-    load();
-    const t = setInterval(() => { if (document.visibilityState === 'visible') load(); }, 3000);
-    return () => clearInterval(t);
-  });
+  const newestFirst = $derived(entries.toReversed());
+
+  onMount(() => pollWhileVisible(load, 3000));
 </script>
 
 <p class="muted">The last 200 commands, newest first.</p>
@@ -21,7 +20,7 @@
   <p class="muted">Nothing sent yet.</p>
 {:else}
   <ol class="log" data-testid="send-log">
-    {#each [...entries].reverse() as e, i (i)}
+    {#each newestFirst as e, i (i)}
       <li class:bad={!e.ok}>
         <span class="t">{timeOf(e.at)}</span>
         <span class="c">{e.device}: {e.command}</span>
@@ -33,7 +32,6 @@
 {/if}
 
 <style>
-  .muted { color: var(--muted); font-size: 13px; }
   .log { list-style: none; padding: 0; margin: 0; font-size: 13px; font-family: ui-monospace, Menlo, monospace; }
   .log li { padding: 4px 0; border-bottom: 1px solid var(--panel); display: flex; flex-wrap: wrap; gap: 10px; }
   .t { color: var(--muted); }

@@ -98,3 +98,9 @@ def test_device_without_drivers_rejected(tmp_path, basic_raw):
     basic_raw["devices"]["ps5"]["drivers"] = []
     with pytest.raises(ConfigError, match=r"device 'ps5': no drivers"):
         load_config(write(tmp_path, basic_raw))
+
+
+def test_activity_id_off_is_reserved(tmp_path, basic_raw):
+    basic_raw["activities"]["off"] = basic_raw["activities"]["play_ps5"]
+    with pytest.raises(ConfigError, match=r"activity 'off': the id 'off' is reserved"):
+        load_config(write(tmp_path, basic_raw))

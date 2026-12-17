@@ -2,9 +2,10 @@ import json
 
 import httpx
 import pytest
-from conftest import FIX
+from conftest import FIX, esp_only
 
 from myharmony.api.app import create_app
+from myharmony.config.store import save_config
 from myharmony.drivers.fake import FakeDriver
 
 SECRET = "s3cret"
@@ -25,10 +26,12 @@ def driver():
 
 @pytest.fixture
 async def client(paths, driver):
-    app = create_app(paths[0], paths[1], SECRET, [driver])
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+    async with _client(create_app(paths[0], paths[1], SECRET, [driver])) as c:
         yield c
+
+
+def _client(app) -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t")
 
 
 AUTH = {"Authorization": f"Bearer {SECRET}"}
@@ -162,22 +165,14 @@ async def test_log_lists_sent_commands(client):
     assert entries[-1]["ok"] is True and entries[-1]["error"] is None
 
 
-def _esp_config(path):
-    import yaml
-    raw = yaml.safe_load((FIX / "config-basic.yaml").read_text())
-    for dev in raw["devices"].values():
-        dev["drivers"] = ["esp_ir"]
-        dev["commands"] = {k: {"esp_ir": {"code": "x"}} for k in dev["commands"]}
-        dev["power"].pop("warmup_ms", None)
-    path.write_text(yaml.safe_dump(raw))
-
-
 @pytest.mark.parametrize("simulate,ok", [(True, True), (False, False)])
-async def test_simulation_mode(tmp_path, simulate, ok):
+async def test_simulation_mode(tmp_path, basic_raw, simulate, ok):
+    for dev in basic_raw["devices"].values():
+        dev["power"].pop("warmup_ms", None)
     cfg = tmp_path / "config.yaml"
-    _esp_config(cfg)
+    save_config(esp_only(basic_raw), cfg)
     app = create_app(cfg, tmp_path / "s.json", SECRET, [FakeDriver()], simulate=simulate)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+    async with _client(app) as c:
         r = (await c.post("/api/activities/watch_appletv/start", headers=AUTH)).json()
     assert r["ok"] is ok
     if not ok:
@@ -213,7 +208,7 @@ async def web_client(paths, tmp_path):
     (web / "manifest.webmanifest").write_text("{}")
     (tmp_path / "secret.txt").write_text("do not serve")
     app = create_app(paths[0], paths[1], SECRET, [FakeDriver()], web_dir=web)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+    async with _client(app) as c:
         yield c
 
 
@@ -274,3 +269,9 @@ async def test_bearer_requests_skip_the_origin_check(client):
 async def test_reads_are_not_origin_checked(client):
     c = await _cookie_client(client)
     assert (await c.get("/api/state", headers={"Sec-Fetch-Site": "cross-site"})).status_code == 200
+
+
+async def test_hashed_assets_cached_for_good_but_app_shell_revalidated(web_client):
+    r = await web_client.get("/assets/a.js")
+    assert r.headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert (await web_client.get("/")).headers["cache-control"] == "no-cache"

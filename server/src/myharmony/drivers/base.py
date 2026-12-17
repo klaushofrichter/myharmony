@@ -34,9 +34,6 @@ class DriverRegistry:
         self._drivers = {d.name: d for d in drivers}
         self.fallback = fallback
 
-    def get(self, name: str) -> Driver | None:
-        return self._drivers.get(name)
-
     def resolve(self, device_id: str, device: Device, command: str) -> tuple[Driver, dict[str, Any]]:
         """First driver in the device's preference order that is registered and maps the command."""
         mapping = device.commands.get(command, {})
@@ -51,3 +48,8 @@ class DriverRegistry:
 
     def state_drivers(self, device: Device) -> list[Driver]:
         return [d for n in device.drivers if (d := self._drivers.get(n)) is not None]
+
+    def assumes_state(self, device: Device) -> bool:
+        """Simulation mode with no driver that can report this device's state: waits on it
+        count as reached."""
+        return self.fallback is not None and not self.state_drivers(device)

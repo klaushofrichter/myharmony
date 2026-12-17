@@ -9,6 +9,12 @@ export class ApiError extends Error {
   constructor(public status: number, public detail: string) { super(detail); }
 }
 
+/** What to show for a failed request: the server's detail, else `prefix` + the error. */
+export function errorText(e: unknown, prefix = ''): string {
+  if (e instanceof ApiError) return e.detail;
+  return prefix + (e instanceof Error ? e.message : String(e));
+}
+
 const listeners = new Set<() => void>();
 
 /** Called on every 401. Returns a function that removes the listener. */

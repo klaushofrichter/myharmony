@@ -13,16 +13,17 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from myharmony.buttons import BUTTONS
-from myharmony.config.model import Config, ConfigError
+from myharmony.config.model import OFF, Config, ConfigError
 from myharmony.config.store import dump_config_yaml, load_config, parse_config_yaml, save_config
 from myharmony.drivers.base import Driver, DriverRegistry
 from myharmony.drivers.simulated import SimulatedDriver
 from myharmony.engine.executor import Executor, RunResult
 from myharmony.engine.state import StateStore
 from myharmony.importer.harmony import ImportReport, import_harmony
-from myharmony.simulate import HOLD_SUFFIX, button_map, check_data
+from myharmony.simulate import button_actions, check_data
 
 COOKIE = "mh_session"
+IMMUTABLE = "public, max-age=31536000, immutable"
 COOKIE_MAX_AGE = 400 * 24 * 3600
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
@@ -92,8 +93,6 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
         if cross_site_write(request):
             return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
         return await call_next(request)
-    app.state.executor = executor
-    app.state.simulate = simulate
     auth = [Depends(require_auth)]
 
     @app.get("/healthz")
@@ -115,7 +114,7 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
 
     @app.post("/api/activities/{activity_id}/start", dependencies=auth)
     async def start(activity_id: str) -> RunResult:
-        if activity_id == "off":
+        if activity_id == OFF:
             return await executor.start_activity(None)
         if activity_id not in executor.config.activities:
             raise HTTPException(status_code=404, detail=f"unknown activity '{activity_id}'")
@@ -144,9 +143,8 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
     @app.get("/api/remote", dependencies=auth)
     async def remote():
         cfg, current = executor.config, executor.state.current_activity
-        buttons = {b: {"does": text.removesuffix(HOLD_SUFFIX),
-                       "repeats": text.endswith(HOLD_SUFFIX)}
-                   for b, text in button_map(cfg, current).items() if text is not None}
+        buttons = {b: {"does": a[0], "repeats": a[1]}
+                   for b, a in button_actions(cfg, current).items() if a is not None}
         return {"simulate": simulate, "current": current,
                 "activities": [{"id": k, "name": a.name} for k, a in cfg.activities.items()],
                 "buttons": buttons}
@@ -194,6 +192,8 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
         async def web_app(path: str):
             target = (root / path).resolve()
             if path and target.is_relative_to(root) and target.is_file():
+                if path.startswith("assets/"):  # Vite names these by content hash
+                    return FileResponse(target, headers={"Cache-Control": IMMUTABLE})
                 return FileResponse(target)
             # client-side routes and anything unknown get the app shell, never a file outside
             return FileResponse(root / "index.html", headers={"Cache-Control": "no-cache"})

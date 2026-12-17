@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ApiError, post, type ImportReport } from '../lib/api';
+  import { errorText, post, type ImportReport } from '../lib/api';
 
   let { onapplied }: { onapplied: () => void } = $props();
   let hub = $state<unknown>(null);
@@ -15,7 +15,7 @@
       hub = JSON.parse(await file.text());
       report = await post<ImportReport>('/api/import/harmony', hub);
     } catch (err) {
-      error = err instanceof ApiError ? err.detail : `Not a Harmony export: ${String(err)}`;
+      error = errorText(err, 'Not a Harmony export: ');
     }
   }
 
@@ -26,7 +26,7 @@
       applied = true;
       onapplied();
     } catch (err) {
-      error = err instanceof ApiError ? err.detail : String(err);
+      error = errorText(err);
     }
   }
 </script>
@@ -36,10 +36,10 @@
 {#if error}<p class="error-box" role="alert">{error}</p>{/if}
 {#if report}
   <h4>Activities</h4>
-  <ul>{#each Object.values(report.config.activities) as a (a.name)}<li>{a.name}</li>{/each}</ul>
+  <ul>{#each Object.entries(report.config.activities) as [id, a] (id)}<li>{a.name}</li>{/each}</ul>
   {#if report.warnings.length}
     <h4>Warnings</h4>
-    <ul class="warnings">{#each report.warnings as w (w)}<li>{w}</li>{/each}</ul>
+    <ul class="warnings">{#each report.warnings as w, i (i)}<li>{w}</li>{/each}</ul>
   {/if}
   {#if applied}
     <p class="ok">Imported. The new setup is active.</p>
@@ -49,9 +49,6 @@
 {/if}
 
 <style>
-  .muted { color: var(--muted); font-size: 13px; }
-  .warnings { color: var(--warn); }
-  .ok { color: #30a46c; }
   button { padding: 8px 18px; }
   h4 { margin: 12px 0 4px; }
 </style>

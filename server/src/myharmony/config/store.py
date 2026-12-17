@@ -19,8 +19,6 @@ def parse_config_yaml(text: str) -> Config:
         raise ConfigError(f"invalid YAML: {e}") from e
     try:
         return Config.model_validate(raw)
-    except ConfigError:
-        raise
     except ValidationError as e:
         # A ConfigError raised in the model validator arrives wrapped.
         messages = []

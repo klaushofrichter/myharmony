@@ -89,6 +89,9 @@ class Activity(_Model):
     buttons: dict[str, list[Step]] = {}
 
 
+OFF = "off"  # activity id / global-button target meaning "everything off"
+
+
 class Config(_Model):
     version: Literal[1] = 1
     devices: dict[str, Device]
@@ -121,6 +124,8 @@ class Config(_Model):
                     p.append(f"device '{dev_id}' input '{name}': unknown command '{dev_id}.{cmd}'")
         for act_id, act in self.activities.items():
             where = f"activity '{act_id}'"
+            if act_id == OFF:
+                p.append(f"{where}: the id '{OFF}' is reserved for turning everything off")
             for dev_id, target in act.devices.items():
                 dev = self.devices.get(dev_id)
                 if dev is None:
@@ -140,7 +145,7 @@ class Config(_Model):
         for button, target in self.global_buttons.items():
             if button not in BUTTONS:
                 p.append(f"global_buttons: unknown button '{button}'")
-            if target != "off" and target not in self.activities:
+            if target != OFF and target not in self.activities:
                 p.append(f"global_buttons '{button}': unknown activity '{target}'")
         p += self._step_problems("off_steps", self.off_steps)
         return p

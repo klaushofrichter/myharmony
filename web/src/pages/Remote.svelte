@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { get, post, Unauthorized, type RemoteInfo, type RunResult } from '../lib/api';
+  import { errorText, get, post, Unauthorized, type RemoteInfo, type RunResult } from '../lib/api';
   import { holdable } from '../lib/actions';
   import type { ButtonEvent } from '../lib/hold';
   import { orderedSender } from '../lib/sender';
+  import { pollWhileVisible } from '../lib/poll';
   import { server } from '../lib/shared.svelte';
   import { CHANNEL, DPAD, NAV_ROW, TRANSPORT, VOLUME, extras, label } from '../lib/layout';
   import Toast from '../components/Toast.svelte';
@@ -34,7 +35,7 @@
       if (!r.ok) show(r.error ?? 'Failed', true);
       else if (okMessage) show(okMessage);
     } catch (e) {
-      if (!(e instanceof Unauthorized)) show(String(e instanceof Error ? e.message : e), true);
+      if (!(e instanceof Unauthorized)) show(errorText(e), true);
     }
   }
 
@@ -56,15 +57,9 @@
   const repeats = (name: string) => info?.buttons[name]?.repeats ?? false;
   const title = (name: string) => info?.buttons[name]?.does ?? 'does nothing in this activity';
 
-  onMount(() => {
-    refresh();
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible' && !busy) refresh();
-    }, 3000);
-    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
-  });
+  const more = $derived(info ? extras(info.buttons) : []);
+
+  onMount(() => pollWhileVisible(() => { if (!busy) refresh(); }, 3000));
 </script>
 
 {#snippet key(name: string, cls = '')}
@@ -111,14 +106,14 @@
   </section>
 
   <section class="row transport" aria-label="Playback">
-    {#each TRANSPORT as name (name)}{@render key(name, 'small')}{/each}
+    {#each TRANSPORT as name (name)}{@render key(name)}{/each}
   </section>
 
-  {#if extras(info.buttons).length}
+  {#if more.length}
     <section aria-label="More buttons">
       <h2>More</h2>
       <div class="more">
-        {#each extras(info.buttons) as name (name)}{@render key(name, `small ${name.toLowerCase()}`)}{/each}
+        {#each more as name (name)}{@render key(name, name.toLowerCase())}{/each}
       </div>
     </section>
   {/if}
