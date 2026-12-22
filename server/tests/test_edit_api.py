@@ -349,3 +349,13 @@ async def test_put_off_steps(client):
 async def test_buttons_lists_roles(client):
     body = (await client.get("/api/buttons")).json()
     assert "VolumeUp" in body["buttons"] and "VolumeUp" in body["roles"]["volume"]
+
+
+async def test_if_match_accepts_quoted_and_weak_forms(client):
+    rev = (await client.get("/api/config")).headers["etag"]
+    for i, wrap in enumerate(('"{}"', 'W/"{}"')):
+        form = wrap.format(rev)
+        r = await client.patch("/api/activities/watch_appletv", json={"name": f"N{i}"},
+                               headers={"If-Match": form})
+        assert r.status_code == 200, (form, r.text)
+        rev = r.json()["revision"]

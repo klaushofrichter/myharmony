@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, Unauthorized, errorText, get, login, onUnauthorized, post, putText } from '../src/lib/api';
+import { ApiError, Unauthorized, errorText, get, getVersioned, login, onUnauthorized, post, putText } from '../src/lib/api';
 
 function stubFetch(status: number, body: unknown = null, contentType = 'application/json') {
   const fn = vi.fn(async (_url: string, _init?: RequestInit) => new Response(
@@ -43,6 +43,19 @@ describe('api client', () => {
     for (const call of fn.mock.calls) {
       expect((call[1]?.headers as Record<string, string>)['x-myharmony-source']).toBe('web');
     }
+  });
+
+  it('getVersioned returns the text and its revision', async () => {
+    const fn = vi.fn(async () => new Response('version: 1\n',
+      { status: 200, headers: { 'content-type': 'text/yaml', etag: 'abc123' } }));
+    vi.stubGlobal('fetch', fn);
+    expect(await getVersioned('/api/config')).toEqual({ text: 'version: 1\n', revision: 'abc123' });
+  });
+
+  it('putText sends If-Match when given a revision', async () => {
+    const fn = stubFetch(200, { revision: 'new' });
+    await putText('/api/config', 'version: 1', 'abc123');
+    expect((fn.mock.calls[0][1]?.headers as Record<string, string>)['if-match']).toBe('abc123');
   });
 
   it('putText sends text/yaml', async () => {

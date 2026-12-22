@@ -24,7 +24,8 @@ export function onUnauthorized(fn: () => void): () => void {
 }
 
 async function request<T>(method: string, path: string, body?: BodyInit,
-                          headers: Record<string, string> = {}): Promise<T> {
+                          headers: Record<string, string> = {},
+                          onResponse?: (res: Response) => void): Promise<T> {
   const res = await fetch(path, { method, body, credentials: 'same-origin',
                                   headers: { ...headers, 'x-myharmony-source': 'web' } });
   if (res.status === 401) {
@@ -36,6 +37,7 @@ async function request<T>(method: string, path: string, body?: BodyInit,
     try { detail = (await res.json()).detail ?? detail; } catch { /* not JSON */ }
     throw new ApiError(res.status, String(detail));
   }
+  onResponse?.(res);
   if (res.status === 204) return undefined as T;
   const type = res.headers.get('content-type') ?? '';
   return (type.includes('json') ? await res.json() : await res.text()) as T;
@@ -47,8 +49,19 @@ export const post = <T>(path: string, body?: unknown) =>
   request<T>('POST', path, body === undefined ? undefined : JSON.stringify(body),
              body === undefined ? {} : { 'content-type': 'application/json' });
 
-export const putText = (path: string, text: string) =>
-  request<void>('PUT', path, text, { 'content-type': 'text/yaml' });
+/** Text plus the setup revision it belongs to (the server's ETag). */
+export async function getVersioned(path: string): Promise<{ text: string; revision: string | null }> {
+  let revision: string | null = null;
+  const text = await request<string>('GET', path, undefined, {}, (res) => {
+    revision = res.headers.get('etag');
+  });
+  return { text, revision };
+}
+
+/** With a revision, the server refuses (409) if the setup changed since it was read. */
+export const putText = (path: string, text: string, revision?: string | null) =>
+  request<{ revision?: string } | undefined>('PUT', path, text, {
+    'content-type': 'text/yaml', ...(revision ? { 'if-match': revision } : {}) });
 
 /** True when the secret was right (the server sets the login cookie). */
 export async function login(secret: string): Promise<boolean> {

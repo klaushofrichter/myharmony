@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { errorText, get, putText } from '../lib/api';
+  import { ApiError, errorText, getVersioned, putText } from '../lib/api';
   import { drafts } from '../lib/shared.svelte';
 
   let { onsaved }: { onsaved: () => void } = $props();
@@ -11,7 +11,9 @@
   async function load() {
     error = '';
     try {
-      drafts.config = await get<string>('/api/config');
+      const { text, revision } = await getVersioned('/api/config');
+      drafts.config = text;
+      drafts.revision = revision;
     } catch (e) {
       error = errorText(e, 'Could not load the config: ');
     }
@@ -20,11 +22,16 @@
   async function save() {
     busy = true; error = ''; saved = false;
     try {
-      await putText('/api/config', drafts.config ?? '');
+      const result = await putText('/api/config', drafts.config ?? '', drafts.revision);
+      if (result?.revision) drafts.revision = result.revision;
       saved = true;
       onsaved();
     } catch (e) {
-      error = errorText(e);
+      error = e instanceof ApiError && e.status === 409
+        ? 'The setup was changed elsewhere (for example by Claude) since you opened it, so '
+          + 'nothing was saved. Revert loads the current setup; copy your edits first if you '
+          + 'want to keep them.'
+        : errorText(e);
     } finally {
       busy = false;
     }

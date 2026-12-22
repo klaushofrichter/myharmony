@@ -72,6 +72,7 @@ async def test_create_netflix_activity(server, app):
 
 
 async def test_create_existing_name_reports_conflict(server):
+    await call(server, "describe_setup")
     with pytest.raises(ToolError, match="already exists"):
         await call(server, "save_activity", mode="create", name="Watch Apple TV",
                    id="watch_appletv", devices=NETFLIX_DEVICES)
@@ -95,12 +96,14 @@ async def test_update_needs_id(server):
 
 
 async def test_invalid_change_lists_problems(server):
+    await call(server, "describe_setup")
     with pytest.raises(ToolError, match="unknown device 'nope'"):
         await call(server, "save_activity", mode="update", id="watch_appletv",
                    name="Watch Apple TV", roles={"volume": "nope"})
 
 
 async def test_undo_tool(server):
+    await call(server, "describe_setup")
     await call(server, "save_activity", mode="update", id="watch_appletv", name="TV")
     result = await call(server, "undo")
     assert result["summary"].startswith("undid: ")
@@ -111,6 +114,7 @@ async def test_undo_tool(server):
 
 
 async def test_dry_run_saves_nothing(server):
+    await call(server, "describe_setup")
     result = await call(server, "delete_activity", id="play_ps5", dry_run=True)
     assert result["saved"] is False
     assert (await call(server, "get_activity", id="play_ps5"))["id"] == "play_ps5"
@@ -119,6 +123,7 @@ async def test_dry_run_saves_nothing(server):
 async def test_save_device_has_no_commands_parameter(server):
     tools = {t.name: t for t in await server.list_tools()}
     assert "commands" not in tools["save_device"].input_schema["properties"]
+    await call(server, "describe_setup")
     result = await call(server, "save_device", id="avr",
                         power={"on": "PowerOn", "off": "PowerOff", "warmup_ms": 100})
     assert result["summary"] == "device 'avr' changed (power)"
@@ -147,3 +152,42 @@ def test_main_without_env_exits_2(monkeypatch, capsys):
         main()
     assert e.value.code == 2
     assert "MYHARMONY_URL" in capsys.readouterr().err
+
+
+async def test_retry_after_conflict_is_not_last_write_wins(server, app):
+    await call(server, "describe_setup")
+    async with http(app) as c:
+        assert (await c.patch("/api/activities/play_ps5", json={"name": "Games"})).status_code == 200
+    with pytest.raises(ToolError, match="changed since I last read it"):
+        await call(server, "save_activity", mode="update", id="watch_appletv", name="TV")
+    with pytest.raises(ToolError, match="describe_setup"):
+        await call(server, "save_activity", mode="update", id="watch_appletv", name="TV")
+    act = await call(server, "get_activity", id="watch_appletv")
+    assert act["activity"]["name"] == "Watch Apple TV"
+
+
+async def test_reading_one_activity_does_not_adopt_other_changes(server, app):
+    await call(server, "describe_setup")
+    async with http(app) as c:
+        assert (await c.patch("/api/activities/play_ps5", json={"name": "Games"})).status_code == 200
+    await call(server, "get_activity", id="watch_appletv")
+    with pytest.raises(ToolError, match="changed since I last read it"):
+        await call(server, "save_device", id="avr", name="Receiver")
+
+
+async def test_write_before_reading_the_setup_is_refused(server):
+    with pytest.raises(ToolError, match="describe_setup"):
+        await call(server, "undo")
+
+
+async def test_revision_comes_from_the_body_not_the_etag_header(app):
+    # a proxy may rewrite ETags (e.g. weak W/"..."); the MCP must not depend on them
+    async def weaken(response):
+        if "etag" in response.headers:
+            response.headers["etag"] = f'W/"{response.headers["etag"]}-gzip"'
+    async with http(app) as client:
+        client.event_hooks["response"].append(weaken)
+        server = build_server(Api(client))
+        await call(server, "describe_setup")
+        result = await call(server, "save_activity", mode="update", id="watch_appletv", name="TV")
+        assert result["saved"] is True

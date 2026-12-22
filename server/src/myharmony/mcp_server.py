@@ -58,7 +58,9 @@ DEVICES = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_wor
 
 
 class Api:
-    """The myharmony HTTP API, remembering the setup revision it last saw."""
+    """The myharmony HTTP API. Writes carry If-Match with the revision Claude last read
+    through describe_setup (or its own last save); without one they are refused, so a
+    change made meanwhile by someone else is never silently overwritten."""
 
     def __init__(self, client: httpx.AsyncClient):
         self.client = client
@@ -68,7 +70,10 @@ class Api:
                    params: dict | None = None, write: bool = False,
                    headers: dict | None = None) -> Any:
         headers = dict(headers or {})
-        if write and self.revision:
+        if write:
+            if self.revision is None:
+                raise ToolError("I don't know the current setup yet (or it changed). "
+                                "Call describe_setup first, then make the change.")
             headers["If-Match"] = self.revision
         try:
             r = await self.client.request(method, path, json=json, params=params,
@@ -82,7 +87,7 @@ class Api:
         detail = body.get("detail") if isinstance(body, dict) else None
         if r.status_code == 409 and str(detail).startswith("the setup changed meanwhile"):
             self.revision = None
-            current = r.headers.get("etag") or str(detail).rsplit(" ", 1)[-1].rstrip(")")
+            current = str(detail).rsplit(" ", 1)[-1].rstrip(")")
             raise ToolError(f"The setup changed since I last read it (now revision {current}). "
                             "Read it again with describe_setup and re-plan.")
         if r.status_code == 422 and isinstance(body, dict) and body.get("problems"):
@@ -90,11 +95,9 @@ class Api:
                             + "\n".join(f"- {p}" for p in body["problems"]))
         if r.status_code >= 400:
             raise ToolError(str(detail or f"HTTP {r.status_code}"))
-        if isinstance(body, dict):
-            if r.headers.get("etag"):
-                self.revision = r.headers["etag"]
-            elif write and body.get("revision") and not (params or {}).get("dry_run"):
-                self.revision = body["revision"]
+        if write and isinstance(body, dict) and body.get("revision") \
+                and not (params or {}).get("dry_run"):
+            self.revision = body["revision"]  # our own save: the setup we now know
         return body
 
 
@@ -122,6 +125,7 @@ def build_server(api: Api) -> MCPServer:
         buttons = await api.call("GET", "/api/buttons")
         globals_ = await api.call("GET", "/api/global-buttons")
         remote = await api.call("GET", "/api/remote")
+        api.revision = devices["revision"]
         return {"simulate": remote["simulate"], "revision": devices["revision"],
                 "devices": devices["devices"], "activities": activities["activities"],
                 "current_activity": activities["current"],

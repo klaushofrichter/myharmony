@@ -23,7 +23,10 @@ SOURCES = {"api", "web", "import", "mcp"}
 def write_params(request: Request) -> dict:
     """If-Match, the caller's source and ?dry_run, as ConfigService.write keywords."""
     source = request.headers.get("x-myharmony-source", "api")
-    return {"if_match": request.headers.get("if-match"),
+    if_match = request.headers.get("if-match")
+    if if_match is not None:  # accept "rev" and W/"rev" as proxies may rewrite it
+        if_match = if_match.removeprefix("W/").strip('"')
+    return {"if_match": if_match,
             "source": source if source in SOURCES else "api",
             "dry_run": request.query_params.get("dry_run", "").lower() in ("1", "true", "yes")}
 
