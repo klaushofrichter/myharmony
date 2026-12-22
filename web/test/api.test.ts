@@ -35,6 +35,16 @@ describe('api client', () => {
     expect(err.detail).toBe("activity 'a': unknown device 'ghost'");
   });
 
+  it('every request says it comes from the web app', async () => {
+    const fn = stubFetch(200, { ok: true });
+    await get('/api/remote');
+    await post('/api/fix', { a: 1 });
+    await putText('/api/config', 'version: 1');
+    for (const call of fn.mock.calls) {
+      expect((call[1]?.headers as Record<string, string>)['x-myharmony-source']).toBe('web');
+    }
+  });
+
   it('putText sends text/yaml', async () => {
     const fn = stubFetch(204);
     await putText('/api/config', 'version: 1');

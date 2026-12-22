@@ -12,11 +12,13 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
+from myharmony.api.edit_routes import add_edit_routes, replace_with, write_params
 from myharmony.buttons import BUTTONS
 from myharmony.config.edit import WriteResult
+from myharmony.config.history import History
 from myharmony.config.model import OFF, Config, ConfigError
 from myharmony.config.service import ConfigService, EditError
-from myharmony.config.store import dump_config_yaml, load_config, load_yaml, save_config
+from myharmony.config.store import dump_config_yaml, load_config, load_yaml
 from myharmony.drivers.base import Driver, DriverRegistry
 from myharmony.drivers.simulated import SimulatedDriver
 from myharmony.engine.executor import Executor, RunResult
@@ -77,7 +79,8 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
     config = load_config(config_path) if config_path.exists() else Config(devices={})
     registry = DriverRegistry(drivers, fallback=SimulatedDriver() if simulate else None)
     executor = Executor(config, registry, StateStore.load(state_path))
-    service = ConfigService(config_path, executor)
+    history = History(config_path.with_name(config_path.name + ".history"))
+    service = ConfigService(config_path, executor, history)
     expected_session = session_value(secret)
 
     def require_auth(request: Request) -> None:
@@ -183,7 +186,7 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
         def replace(raw: dict) -> None:
             raw.clear()
             raw.update(new_raw)
-        return await service.write(replace, if_match=request.headers.get("if-match"))
+        return await service.write(replace, **write_params(request))
 
     @app.post("/api/import/harmony", dependencies=auth)
     async def import_hub(request: Request, apply: bool = False) -> ImportReport:
@@ -192,9 +195,12 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
         except (ConfigError, KeyError, TypeError, ValueError) as e:
             raise HTTPException(status_code=422, detail=f"cannot import: {e}") from e
         if apply:
-            save_config(report.config, config_path)
-            await executor.reload(report.config)
+            await service.write(replace_with(report.config),
+                                **write_params(request) | {"source": "import"},
+                                summary="imported Harmony setup")
         return report
+
+    add_edit_routes(app, service, auth)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "DELETE"])
     async def api_not_found(rest: str):

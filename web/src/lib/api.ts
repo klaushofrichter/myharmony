@@ -25,7 +25,8 @@ export function onUnauthorized(fn: () => void): () => void {
 
 async function request<T>(method: string, path: string, body?: BodyInit,
                           headers: Record<string, string> = {}): Promise<T> {
-  const res = await fetch(path, { method, body, headers, credentials: 'same-origin' });
+  const res = await fetch(path, { method, body, credentials: 'same-origin',
+                                  headers: { ...headers, 'x-myharmony-source': 'web' } });
   if (res.status === 401) {
     listeners.forEach((fn) => fn());
     throw new Unauthorized();
