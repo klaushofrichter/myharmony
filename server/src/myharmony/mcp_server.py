@@ -6,6 +6,7 @@ MYHARMONY_SECRET_FILE set; Claude Code launches it from the repo's .mcp.json.
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from pathlib import Path
@@ -248,6 +249,7 @@ def main() -> None:
     except OSError as e:
         print(f"myharmony-mcp: cannot read MYHARMONY_SECRET_FILE: {e.strerror}", file=sys.stderr)
         sys.exit(2)
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # no line per request on stderr
     client = httpx.AsyncClient(base_url=url, timeout=30,
                                headers={"Authorization": f"Bearer {secret}",
                                         "X-Myharmony-Source": "mcp"})

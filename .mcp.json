@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "myharmony": {
+      "command": "${MYHARMONY_MCP:-server/.venv/bin/myharmony-mcp}",
+      "env": {
+        "MYHARMONY_URL": "${MYHARMONY_URL}",
+        "MYHARMONY_SECRET_FILE": "${MYHARMONY_SECRET_FILE}"
+      }
+    }
+  }
+}

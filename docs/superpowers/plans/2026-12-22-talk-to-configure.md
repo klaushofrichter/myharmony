@@ -589,6 +589,7 @@ README.md                                   # modify: "Configure by talking to C
   undo. The owner's own conversational test in Claude Code comes after the
   merge and is optional.
 - [ ] **Step 4:** Grep the new and changed files for LAN details:
-  `git grep -nE '192\.168|skylar|klaus@' -- . ':!backup'`.
+  `git grep` for LAN addresses, the home domain and the owner's email (the
+  patterns themselves stay out of the repo).
   Expected: no hits.
 - [ ] **Step 5:** Commit `docs: configure myharmony by talking to Claude`.
