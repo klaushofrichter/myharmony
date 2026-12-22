@@ -156,3 +156,92 @@ async def test_history_write_failure_does_not_block_save(paths, driver):
         body = await set_name(c, "X")
         assert body["saved"] is True and body["history_error"]
         assert await name_now(c) == "X"
+
+
+# ---- activities ------------------------------------------------------------
+
+NETFLIX = {"name": "Netflix",
+           "devices": {"tv": {"power": "on", "input": "HDMI2"},
+                       "avr": {"power": "on", "input": "MediaPlayer"},
+                       "appletv": {"power": "on"}},
+           "roles": {"volume": "avr", "navigation": "appletv", "transport": "appletv"}}
+
+
+async def test_create_activity_then_get(client):
+    r = await client.put("/api/activities/netflix", json=NETFLIX)
+    assert r.status_code == 200, r.text
+    assert r.json()["summary"] == "activity 'netflix' added"
+    r = await client.get("/api/activities/netflix")
+    body = r.json()
+    assert body["activity"]["name"] == "Netflix" and body["check"]["from_off"]
+    assert body["revision"] == r.headers["etag"]
+    assert (await client.get("/api/activities/nope")).status_code == 404
+
+
+async def test_create_existing_with_if_none_match_is_409(client):
+    r = await client.put("/api/activities/watch_appletv", json=NETFLIX,
+                         headers={"If-None-Match": "*"})
+    assert r.status_code == 409 and "already exists" in r.json()["detail"]
+    r = await client.put("/api/activities/netflix", json=NETFLIX, headers={"If-None-Match": "*"})
+    assert r.status_code == 200
+
+
+async def test_put_invalid_id_is_422(client):
+    r = await client.put("/api/activities/Net-Flix", json=NETFLIX)
+    assert r.status_code == 422 and "invalid id" in r.json()["detail"]
+
+
+async def test_put_off_id_is_422(client):
+    r = await client.put("/api/activities/off", json=NETFLIX)
+    assert r.status_code == 422 and any("reserved" in p for p in r.json()["problems"])
+
+
+async def test_patch_replaces_only_given_fields(client):
+    r = await client.patch("/api/activities/watch_appletv", json={"roles": {"volume": "tv"}})
+    assert r.status_code == 200, r.text
+    act = (await client.get("/api/activities/watch_appletv")).json()["activity"]
+    assert act["roles"] == {"volume": "tv"}
+    assert set(act["devices"]) == {"tv", "avr", "appletv"}
+    assert (await client.patch("/api/activities/nope", json={"name": "x"})).status_code == 404
+
+
+async def test_patch_unknown_field_is_422(client):
+    r = await client.patch("/api/activities/watch_appletv", json={"colour": "red"})
+    assert r.status_code == 422 and "unknown field 'colour'" in r.json()["detail"]
+
+
+async def test_patch_wrong_type_is_422(client):
+    r = await client.patch("/api/activities/watch_appletv", json={"roles": "x"})
+    assert r.status_code == 422 and r.json()["problems"]
+
+
+async def test_bad_body_is_422_not_500(client):
+    r = await client.put("/api/activities/netflix", json=["not", "a", "mapping"])
+    assert r.status_code == 422
+    r = await client.patch("/api/activities/watch_appletv", content=b"{broken")
+    assert r.status_code == 422
+
+
+async def test_delete_removes_global_buttons_and_notes_them(client):
+    r = await client.delete("/api/activities/watch_appletv")
+    assert r.status_code == 200, r.text
+    assert r.json()["notes"] == ["global button 'ActivityTV' removed"]
+    cfg = (await client.get("/api/config")).text
+    assert "watch_appletv" not in cfg
+    assert (await client.delete("/api/activities/watch_appletv")).status_code == 404
+
+
+async def test_delete_running_activity_clears_current_and_sends_nothing(client, driver):
+    await client.post("/api/activities/watch_appletv/start")
+    driver.calls.clear()
+    assert (await client.delete("/api/activities/watch_appletv")).status_code == 200
+    assert driver.calls == []
+    assert (await client.get("/api/state")).json()["current_activity"] is None
+
+
+async def test_activity_dry_run_returns_switch_plan(client, paths):
+    before = paths[0].read_text()
+    r = await client.put("/api/activities/netflix?dry_run=true", json=NETFLIX)
+    assert r.status_code == 200 and r.json()["saved"] is False
+    assert r.json()["affected_activities"]["netflix"]["from_off"]
+    assert paths[0].read_text() == before
