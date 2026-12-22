@@ -117,7 +117,8 @@ can never be left broken. The owner can undo any change.
   SHA-256 of its saved YAML text (`dump_config_yaml`).
 - **Where it's sent.** Every response that returns setup data carries it,
   both as an `ETag` header and in the JSON body as `revision`.
-- **Checking.** Every write accepts an optional `If-Match: <revision>`. If it
+- **Checking.** Every write accepts an optional `If-Match: <revision>`
+  (and `PUT` also accepts `If-None-Match: *`, meaning create only). If it
   doesn't match the current revision, the reply is `409` with the current
   revision, and nothing is saved.
   - The MCP server always sends `If-Match`.
@@ -137,8 +138,8 @@ the same shape as the YAML model, with step `kind` optional as it is today.
 |---|---|
 | `PUT /api/activities/{id}` | Create or replace one activity |
 | `PATCH /api/activities/{id}` | Change some fields of an activity: `name`, `devices`, `roles`, `on_start`, `buttons`. Each given top-level field replaces that field. |
-| `DELETE /api/activities/{id}` | Delete an activity. Global buttons pointing at it are removed too, and the response lists them. |
-| `PUT /api/devices/{id}`, `PATCH /api/devices/{id}` | Same for a device (name, inputs, power, commands, drivers) |
+| `DELETE /api/activities/{id}` | Delete an activity. Global buttons pointing at it are removed too, and the response lists them. If it is the running activity, the current activity is cleared and the device states are kept. Nothing is sent to any device. |
+| `PUT /api/devices/{id}`, `PATCH /api/devices/{id}` | Same for a device (name, inputs, power, drivers, commands), with one exception: a PATCH that includes `commands` **merges by command name**. Commands sent with a value are added or replaced, commands sent as `null` are removed, and the others stay as they are. *My call:* a PATCH that only sends inputs or power can then never wipe IR codes. |
 | `DELETE /api/devices/{id}` | Refused (`422`) while any activity, role, step or global button uses the device. The problems list says where. |
 | `PUT /api/global-buttons/{button}` | Body `{"target": "<activity id>" or "off"}` |
 | `DELETE /api/global-buttons/{button}` | Remove a global button |
@@ -148,6 +149,8 @@ the same shape as the YAML model, with step `kind` optional as it is today.
 
 **Rules for every write:**
 - `?dry_run=true` checks and previews but saves nothing.
+- A write that changes nothing (same revision) is not saved and not recorded
+  in history. It replies `200` with `"saved": false, "summary": "no change"`.
 - The change is applied to a copy of the current setup, and the whole setup
   is validated.
 - If it's invalid: `422` with `{"problems": [ ... ]}`, one entry per problem
@@ -177,6 +180,16 @@ the same shape as the YAML model, with step `kind` optional as it is today.
 - `affected_activities` holds the activities the change touches. When a
   device changes, that means every activity that uses it.
 
+**Renaming:** changing an activity's or device's `name` changes only the
+label. Ids never change; there is no id-rename operation. *My call:* ids are
+internal, the owner only sees names, and an id change would have to fix every
+reference (global buttons, the current activity, later the ESP32). The MCP
+instructions say a rename keeps the id.
+
+**Editing the running activity:** a change to the running activity, or to a
+device it uses, takes effect the next time it starts or is fixed. Saving never
+sends anything to a device.
+
 **Activity ids:**
 - An id in the path must match `^[a-z0-9_]+$`, and `off` stays reserved.
 - *My call:* the MCP tool lets Claude pass just a name. It then derives the
@@ -188,7 +201,7 @@ the same shape as the YAML model, with step `kind` optional as it is today.
 | Method and path | Returns |
 |---|---|
 | `GET /api/devices` | For each device: `id`, `name`, `drivers`, `inputs` (names), `commands` (names only, no IR payloads), `power` (on/off/toggle command names, warm-up, `always_on`), and `used_by` (activity ids) |
-| `GET /api/devices/{id}` | The same for one device, plus the full command mappings |
+| `GET /api/devices/{id}` | The same for one device, plus the full command mappings (IR codes, IP commands). This is the only endpoint that returns payloads. The MCP tools never request it. *My call:* Claude never needs payloads. |
 | `GET /api/activities/{id}` | The full activity, plus its check data |
 | `GET /api/global-buttons` | The map of global buttons |
 | `GET /api/buttons` | The known button names (`BUTTONS`), the role names, and which buttons each role covers (`ROLE_BUTTONS`), so Claude can explain routing |
@@ -200,10 +213,16 @@ the same shape as the YAML model, with step `kind` optional as it is today.
 
 **Storage:**
 - Stored next to the config file, in `<config-file>.history/`.
-- One YAML file per saved version, plus `index.json` with these fields per
-  entry: `revision`, `time` (UTC ISO-8601), `summary`, `source`.
+- One YAML file per saved version, named by its sequence number, plus
+  `index.json` with these fields per entry: `seq` (an increasing integer, the
+  entry's id), `revision`, `time` (UTC ISO-8601), `summary`, `source`, and
+  `undoes` (the `seq` an undo reverted, or null).
+- Revisions can repeat, for example after a restore or after A→B→A edits, so
+  history is always addressed by `seq`, never by revision.
 - `source` is one of `api`, `web`, `import`, `restore`, or `mcp`. It comes
-  from an `X-Myharmony-Source` header; the default is `api`.
+  from an `X-Myharmony-Source` header; the default is `api`. The web app's
+  config editor and its Harmony import start sending `web`; that is a
+  one-line change to its API client and not new UI.
 - The 100 most recent versions are kept.
 - *My call:* 100 versions. The files are a few kB each.
 
@@ -215,12 +234,20 @@ the same shape as the YAML model, with step `kind` optional as it is today.
 
 | Method and path | Does |
 |---|---|
-| `GET /api/history` | Newest first: `revision`, `time`, `summary`, `source`, and whether it is current |
-| `GET /api/history/{revision}` | That version's YAML |
-| `POST /api/history/{revision}/restore` | Saves that version as a new entry (`source: restore`, summary "restored version from <time>"), honours `If-Match`, and returns the same response as any write. Restoring never deletes history. |
+| `GET /api/history` | Newest first: `seq`, `revision`, `time`, `summary`, `source`, `undoes`, and whether it is current (the newest entry) |
+| `GET /api/history/{seq}` | That version's YAML |
+| `POST /api/history/{seq}/restore` | Saves that version as a new entry (`source: restore`, summary "restored version from <time>"), honours `If-Match`, and returns the same response as any write. Restoring never deletes history. |
+| `POST /api/history/undo` | Steps back one change (below). Honours `If-Match`, `?dry_run=true`, and the same response as any write. `409` with "nothing to undo" when there's nothing left. |
 
-"Undo" means restoring the entry before the current one. The MCP server
-provides an `undo` tool for this.
+**Undo walks back**, like undo in an editor, rather than toggling between
+two versions:
+- The server finds the newest entry that is neither an undo nor already
+  undone, and restores the version saved just before it.
+- The new entry gets `source: restore`, `undoes: <that seq>` and the summary
+  "undid: <its summary>".
+- So repeated undos go back step by step. An ordinary save after undos starts
+  fresh; there is no redo, but `restore` reaches any version.
+- *My call:* it's what "undo that" means in conversation.
 
 **Pieces:**
 - History writes use the existing `atomic_write_text`.
@@ -253,15 +280,15 @@ provides an `undo` tool for this.
 |---|---|
 | `describe_setup` | Devices (as `GET /api/devices`), activities with names, global buttons, roles and buttons, current revision. One call gives Claude the whole picture. |
 | `get_activity` | `GET /api/activities/{id}` |
-| `save_activity` | `PUT` or `PATCH` an activity. Takes `name`, optional `id`, the fields, and `dry_run`. |
+| `save_activity` | Takes `mode` (`create` or `update`), `name`, optional `id`, the fields, and `dry_run`. `create` uses `PUT` with `If-None-Match: *`; if the id is already taken the server replies `409`, and Claude asks the owner whether to change the existing activity or pick another name. `update` uses `PATCH`. *My call:* never replace an activity nobody asked to replace. |
 | `delete_activity` | `DELETE /api/activities/{id}` (with `dry_run`) |
-| `save_device` | `PATCH /api/devices/{id}` (with `dry_run`) |
+| `save_device` | `PATCH /api/devices/{id}` (with `dry_run`). Name, inputs, power and drivers only; it has no `commands` parameter, since Claude never sees the payloads. |
 | `set_global_button` | `PUT`/`DELETE /api/global-buttons/{button}` |
 | `set_off_steps` | `PUT /api/off-steps` |
 | `check` | `GET /api/check`, optionally for one activity |
 | `history` | `GET /api/history` |
-| `undo` | Restores the version before the current one |
-| `restore` | `POST /api/history/{revision}/restore` |
+| `undo` | `POST /api/history/undo` |
+| `restore` | `POST /api/history/{seq}/restore` |
 
 **Tools (trying it out):** these do command devices.
 
@@ -337,10 +364,15 @@ reports whether the server is in simulation mode.
   - deleting a device that is in use is refused.
 - History:
   - the first save records the version before it;
+  - repeated undos walk back step by step; undo with nothing left returns `409`;
+  - a save that changes nothing is not recorded;
   - trimming keeps 100 versions;
   - restore creates a new entry;
   - web, import and PUT saves are all recorded.
-- Device descriptions never include IR payloads.
+- `GET /api/devices` never includes payloads; a device PATCH without
+  `commands` keeps them; a `commands` PATCH merges by name, and `null` removes.
+- Deleting the running activity clears the current activity and sends
+  nothing.
 
 **MCP server (pytest):**
 - Each tool is run against the FastAPI app through an in-process `httpx`
