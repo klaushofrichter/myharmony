@@ -46,3 +46,32 @@ def affected_activities(before: Config, after: Config) -> list[str]:
                        if before.devices.get(d) != after.devices.get(d)}
     return [a for a, act in after.activities.items()
             if before.activities.get(a) != act or devices_used(act) & changed_devices]
+
+
+def _section(kind: str, before: dict[str, BaseModel], after: dict[str, BaseModel]) -> list[str]:
+    parts = []
+    for key in sorted(set(before) | set(after)):
+        old, new = before.get(key), after.get(key)
+        if old is None:
+            parts.append(f"{kind} '{key}' added")
+        elif new is None:
+            parts.append(f"{kind} '{key}' removed")
+        elif old != new:
+            fields = [f for f in type(new).model_fields if getattr(old, f) != getattr(new, f)]
+            parts.append(f"{kind} '{key}' changed ({', '.join(fields)})")
+    return parts
+
+
+def summarize(before: Config, after: Config) -> str:
+    """One plain line saying what changed, e.g. "activity 'netflix' added"."""
+    parts = _section("activity", before.activities, after.activities)
+    parts += _section("device", before.devices, after.devices)
+    for button in sorted(set(before.global_buttons) | set(after.global_buttons)):
+        target = after.global_buttons.get(button)
+        if target is None:
+            parts.append(f"global button '{button}' removed")
+        elif before.global_buttons.get(button) != target:
+            parts.append(f"global button '{button}' set to '{target}'")
+    if before.off_steps != after.off_steps:
+        parts.append("off steps changed")
+    return "; ".join(parts) or "no change"

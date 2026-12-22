@@ -7,7 +7,13 @@ import copy
 from collections.abc import Callable
 from pathlib import Path
 
-from myharmony.config.edit import WriteResult, affected_activities, revision, yaml_diff
+from myharmony.config.edit import (
+    WriteResult,
+    affected_activities,
+    revision,
+    summarize,
+    yaml_diff,
+)
 from myharmony.config.model import Config, ConfigError
 from myharmony.config.store import save_config, validate_raw
 from myharmony.engine.executor import Executor
@@ -57,7 +63,7 @@ class ConfigService:
                                    summary="no change", diff="", notes=notes)
             result = WriteResult(
                 saved=not dry_run, revision=new, previous_revision=current,
-                summary=summary or "setup changed", diff=yaml_diff(before, after),
+                summary=summary or summarize(before, after), diff=yaml_diff(before, after),
                 affected_activities={a: check_data(after, only=a)["activities"][0]
                                      for a in affected_activities(before, after)},
                 notes=notes)
