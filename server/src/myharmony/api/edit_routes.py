@@ -9,8 +9,9 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
-from myharmony.config.edit import WriteResult
-from myharmony.config.model import Activity, Config
+from myharmony.buttons import BUTTONS, ROLE_BUTTONS
+from myharmony.config.edit import WriteResult, device_uses, devices_used
+from myharmony.config.model import Activity, Config, Device
 from myharmony.config.service import Change, ConfigService, EditError
 from myharmony.config.store import dump_config_yaml
 from myharmony.ids import ID_PATTERN
@@ -130,6 +131,95 @@ def add_edit_routes(app: FastAPI, service: ConfigService, auth: list) -> None:
                 del buttons[b]
             return [f"global button '{b}' removed" for b in gone]
         return await service.write(change, **write_params(request))
+
+    # ---- devices -------------------------------------------------------------
+
+    def describe(cfg: Config, dev_id: str) -> dict:
+        dev = cfg.devices[dev_id]
+        return {"id": dev_id, "name": dev.name, "drivers": dev.drivers,
+                "inputs": list(dev.inputs), "commands": list(dev.commands),
+                "power": dev.power.model_dump(),
+                "used_by": [a for a, act in cfg.activities.items() if dev_id in devices_used(act)]}
+
+    @app.get("/api/devices", dependencies=auth)
+    async def list_devices():
+        cfg = service.config
+        return tagged({"devices": [describe(cfg, d) for d in cfg.devices]})
+
+    @app.get("/api/devices/{dev_id}", dependencies=auth)
+    async def get_device(dev_id: str):
+        cfg = service.config
+        if dev_id not in cfg.devices:
+            raise HTTPException(status_code=404, detail=f"unknown device '{dev_id}'")
+        return tagged({**describe(cfg, dev_id),
+                       "command_mappings": cfg.devices[dev_id].model_dump(mode="json")["commands"]})
+
+    @app.put("/api/devices/{dev_id}", dependencies=auth)
+    async def put_device(dev_id: str, request: Request) -> WriteResult:
+        check_id("device", dev_id)
+        body = mapping(await json_body(request))
+        create_only = request.headers.get("if-none-match") == "*"
+        return await service.write(put_item("devices", "device", dev_id, body, create_only),
+                                   **write_params(request))
+
+    @app.patch("/api/devices/{dev_id}", dependencies=auth)
+    async def patch_device(dev_id: str, request: Request) -> WriteResult:
+        body = mapping(await json_body(request))
+        return await service.write(
+            patch_item("devices", "device", Device, dev_id, body, merge=frozenset({"commands"})),
+            **write_params(request))
+
+    @app.delete("/api/devices/{dev_id}", dependencies=auth)
+    async def delete_device(dev_id: str, request: Request) -> WriteResult:
+        def change(raw: dict) -> None:
+            if dev_id not in raw.get("devices", {}):
+                raise EditError(404, f"unknown device '{dev_id}'")
+            uses = [f"device '{dev_id}' is used by {u}" for u in device_uses(service.config, dev_id)]
+            if uses:
+                raise EditError(422, "\n".join(uses), uses)
+            del raw["devices"][dev_id]
+        return await service.write(change, **write_params(request))
+
+    # ---- global buttons, off steps, button names --------------------------------
+
+    @app.get("/api/global-buttons", dependencies=auth)
+    async def list_global_buttons():
+        return tagged({"global_buttons": dict(service.config.global_buttons)})
+
+    @app.put("/api/global-buttons/{button}", dependencies=auth)
+    async def put_global_button(button: str, request: Request) -> WriteResult:
+        body = mapping(await json_body(request))
+        target = body.get("target")
+        if set(body) != {"target"} or not isinstance(target, str):
+            msg = 'the body must be {"target": "<activity id or off>"}'
+            raise EditError(422, msg, [msg])
+
+        def change(raw: dict) -> None:
+            raw.setdefault("global_buttons", {})[button] = target
+        return await service.write(change, **write_params(request))
+
+    @app.delete("/api/global-buttons/{button}", dependencies=auth)
+    async def delete_global_button(button: str, request: Request) -> WriteResult:
+        def change(raw: dict) -> None:
+            if button not in raw.get("global_buttons", {}):
+                raise EditError(404, f"global button '{button}' is not set")
+            del raw["global_buttons"][button]
+        return await service.write(change, **write_params(request))
+
+    @app.put("/api/off-steps", dependencies=auth)
+    async def put_off_steps(request: Request) -> WriteResult:
+        steps = await json_body(request)
+        if not isinstance(steps, list):
+            raise EditError(422, "the body must be a list of steps",
+                            ["the body must be a list of steps"])
+
+        def change(raw: dict) -> None:
+            raw["off_steps"] = steps
+        return await service.write(change, **write_params(request))
+
+    @app.get("/api/buttons", dependencies=auth)
+    async def button_names():
+        return {"buttons": list(BUTTONS), "roles": {r: list(b) for r, b in ROLE_BUTTONS.items()}}
 
     # ---- history -------------------------------------------------------------
 

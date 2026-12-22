@@ -75,3 +75,21 @@ def summarize(before: Config, after: Config) -> str:
     if before.off_steps != after.off_steps:
         parts.append("off steps changed")
     return "; ".join(parts) or "no change"
+
+
+def device_uses(config: Config, dev_id: str) -> list[str]:
+    """Where a device is mentioned, e.g. "activity 'tv' role volume" or "off_steps"."""
+    def in_steps(steps) -> bool:
+        return any(not isinstance(s, DelayStep) and s.device == dev_id for s in steps)
+    uses = []
+    for a, act in config.activities.items():
+        where = f"activity '{a}'"
+        if dev_id in act.devices:
+            uses.append(f"{where} devices")
+        uses += [f"{where} role {r}" for r, d in act.roles.items() if d == dev_id]
+        if in_steps(act.on_start):
+            uses.append(f"{where} on_start")
+        uses += [f"{where} button '{b}'" for b, steps in act.buttons.items() if in_steps(steps)]
+    if in_steps(config.off_steps):
+        uses.append("off_steps")
+    return uses

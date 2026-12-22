@@ -245,3 +245,107 @@ async def test_activity_dry_run_returns_switch_plan(client, paths):
     assert r.status_code == 200 and r.json()["saved"] is False
     assert r.json()["affected_activities"]["netflix"]["from_off"]
     assert paths[0].read_text() == before
+
+
+# ---- devices, global buttons, off steps, buttons ------------------------------
+
+async def test_devices_list_has_no_payloads(client):
+    r = await client.get("/api/devices")
+    body = r.json()
+    assert body["revision"] == r.headers["etag"]
+    tv = next(d for d in body["devices"] if d["id"] == "tv")
+    assert tv["inputs"] == ["HDMI2"] and "PowerToggle" in tv["commands"]
+    assert tv["power"]["toggle"] == "PowerToggle"
+    assert set(tv["used_by"]) == {"watch_appletv", "play_ps5"}
+    assert '"fake":' not in r.text and "command_mappings" not in r.text  # driver names only
+
+
+async def test_device_detail_has_mappings(client):
+    r = await client.get("/api/devices/tv")
+    assert r.json()["command_mappings"]["PowerToggle"] == {"fake": {}}
+    assert (await client.get("/api/devices/nope")).status_code == 404
+
+
+async def test_patch_device_inputs_keeps_commands(client):
+    r = await client.patch("/api/devices/avr", json={"inputs": {"Game": "InputGame"},
+                                                     "power": {"on": "PowerOn", "off": "PowerOff",
+                                                               "warmup_ms": 500}})
+    # MediaPlayer is still used by watch_appletv
+    assert r.status_code == 422 and any("unknown input 'MediaPlayer'" in p
+                                        for p in r.json()["problems"])
+    r = await client.patch("/api/devices/avr", json={"power": {"on": "PowerOn", "off": "PowerOff",
+                                                               "warmup_ms": 500}})
+    assert r.status_code == 200, r.text
+    assert r.json()["summary"] == "device 'avr' changed (power)"
+    detail = (await client.get("/api/devices/avr")).json()
+    assert "VolumeUp" in detail["command_mappings"]
+
+
+async def test_patch_device_commands_merges_and_null_deletes(client):
+    r = await client.patch("/api/devices/tv", json={"commands": {"Mute": {"fake": {}},
+                                                                 "VolumeUp": None}})
+    assert r.status_code == 200, r.text
+    cmds = (await client.get("/api/devices/tv")).json()["command_mappings"]
+    assert "Mute" in cmds and "VolumeUp" not in cmds and "PowerToggle" in cmds
+
+
+async def test_delete_device_in_use_refused_names_activity(client):
+    r = await client.delete("/api/devices/appletv")
+    assert r.status_code == 422
+    assert "device 'appletv' is used by activity 'watch_appletv' devices" in r.json()["problems"]
+
+
+async def test_delete_device_used_in_off_steps_refused(client):
+    assert (await client.put("/api/off-steps",
+                             json=[{"device": "ps5", "command": "PowerOff"}])).status_code == 200
+    await client.delete("/api/activities/play_ps5")
+    r = await client.delete("/api/devices/ps5")
+    assert r.status_code == 422 and r.json()["problems"] == ["device 'ps5' is used by off_steps"]
+
+
+async def test_delete_unused_device(client):
+    await client.delete("/api/activities/play_ps5")
+    r = await client.delete("/api/devices/ps5")
+    assert r.status_code == 200 and r.json()["summary"] == "device 'ps5' removed"
+    assert (await client.delete("/api/devices/ps5")).status_code == 404
+
+
+async def test_put_device(client):
+    r = await client.put("/api/devices/firetv", json={"name": "Fire TV", "drivers": ["fake"],
+                                                      "commands": {"Home": {"fake": {}}}},
+                         headers={"If-None-Match": "*"})
+    assert r.status_code == 200 and r.json()["summary"] == "device 'firetv' added"
+    assert (await client.put("/api/devices/Fire", json={})).status_code == 422
+
+
+async def test_set_and_remove_global_button(client):
+    r = await client.put("/api/global-buttons/ActivityMusic", json={"target": "play_ps5"})
+    assert r.status_code == 200
+    assert r.json()["summary"] == "global button 'ActivityMusic' set to 'play_ps5'"
+    buttons = (await client.get("/api/global-buttons")).json()["global_buttons"]
+    assert buttons["ActivityMusic"] == "play_ps5"
+    r = await client.delete("/api/global-buttons/ActivityMusic")
+    assert r.status_code == 200 and r.json()["summary"] == "global button 'ActivityMusic' removed"
+    assert (await client.delete("/api/global-buttons/ActivityMusic")).status_code == 404
+    r = await client.put("/api/global-buttons/Home", json={"target": "play_ps5"})
+    assert r.status_code == 422 and any("unknown button 'Home'" in p
+                                        for p in r.json()["problems"])
+
+
+async def test_global_button_unknown_target_is_422(client):
+    r = await client.put("/api/global-buttons/ActivityMusic", json={"target": "nope"})
+    assert r.status_code == 422 and any("unknown activity 'nope'" in p
+                                        for p in r.json()["problems"])
+    r = await client.put("/api/global-buttons/ActivityMusic", json={"wrong": 1})
+    assert r.status_code == 422
+
+
+async def test_put_off_steps(client):
+    r = await client.put("/api/off-steps", json=[{"delay_ms": 200}])
+    assert r.status_code == 200 and r.json()["summary"] == "off steps changed"
+    assert (await client.put("/api/off-steps", json={"a": 1})).status_code == 422
+
+
+async def test_buttons_lists_roles(client):
+    body = (await client.get("/api/buttons")).json()
+    assert "VolumeUp" in body["buttons"] and "VolumeUp" in body["roles"]["volume"]
