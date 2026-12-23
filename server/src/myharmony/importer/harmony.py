@@ -5,11 +5,10 @@ The export has command names but no IR codes; codes are learned later.
 
 from __future__ import annotations
 
-import re
-
 from pydantic import BaseModel
 
 from myharmony.config.model import OFF, Activity, Config, Device, DeviceTarget, PowerSpec
+from myharmony.ids import slug
 
 NAV_ROLES = ("ControlsAppleTVActivityRole", "PlayMovieActivityRole",
              "PlayGameActivityRole", "SmartTVActivityRole")
@@ -19,10 +18,6 @@ IGNORED_ROLES = ("DisplayActivityRole", "KeyboardTextEntryActivityRole")
 class ImportReport(BaseModel):
     config: Config
     warnings: list[str]
-
-
-def slug(label: str) -> str:
-    return re.sub(r"[^a-z0-9]+", "_", label.lower()).strip("_")
 
 
 def _unique_id(name: str, taken: set[str], kind: str, warnings: list[str]) -> str:

@@ -71,3 +71,42 @@ also prints what each remote button does and which buttons do nothing, then
 lists warnings such as a missing power-on command, no warm-up time before input
 switching, or devices no activity uses. It uses the same planner as the server,
 so the output matches what the server will send.
+
+## Configure by talking to Claude
+
+Instead of editing the setup, tell Claude Code what you want, for example
+*"Create an activity called Netflix that uses the Apple TV on the TV"* or
+*"make the TV handle volume in Play PS5"*. Claude reads the setup, makes the
+change, and tells you what changed. Every change is checked by the server
+before it is saved, and can be undone ("undo that").
+
+The repo's `.mcp.json` starts a small local MCP server (`myharmony-mcp`) that
+talks to the myharmony server's API. Set it up once:
+
+```bash
+cd server && .venv/bin/pip install -e '.[mcp]'
+echo '<secret>' > ~/.config/myharmony-secret && chmod 600 ~/.config/myharmony-secret
+export MYHARMONY_URL=<server-url>                       # e.g. http://127.0.0.1:8080
+export MYHARMONY_SECRET_FILE=~/.config/myharmony-secret
+claude                                                  # in the repo; approve the "myharmony" server
+```
+
+Keep the secret file outside the repo. Changing the setup never sends anything
+to a device. Only `start_activity` and `press_button` do, and Claude Code asks
+before each use; don't allow them permanently unless the server runs in
+simulation mode. Opening apps such as Netflix isn't possible yet: that needs an
+Apple TV network driver.
+
+The same API works from curl, e.g.:
+
+```bash
+H="Authorization: Bearer $(cat ~/.config/myharmony-secret)"
+curl -H "$H" <server-url>/api/devices                    # devices, inputs, commands
+curl -H "$H" -X PATCH -H 'content-type: application/json' \
+     -d '{"name": "Apple TV"}' '<server-url>/api/activities/watch_appletv?dry_run=true'
+curl -H "$H" <server-url>/api/history                    # saved versions
+curl -H "$H" -X POST <server-url>/api/history/undo
+```
+
+Every write takes `?dry_run=true` (preview only) and an optional
+`If-Match: <revision>` (refused with 409 if the setup changed meanwhile).

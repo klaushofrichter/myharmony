@@ -104,10 +104,37 @@ async def test_put_invalid_config_422_keeps_old(client):
 async def test_put_config_applies(client, paths):
     old = (await client.get("/api/config", headers=AUTH)).text
     new = old.replace("name: Play PS5", "name: Play Games")
-    assert (await client.put("/api/config", headers=AUTH, content=new)).status_code == 204
+    assert (await client.put("/api/config", headers=AUTH, content=new)).status_code == 200
     acts = (await client.get("/api/activities", headers=AUTH)).json()["activities"]
     assert acts[1]["name"] == "Play Games"
     assert "Play Games" in paths[0].read_text()
+
+
+async def test_put_config_returns_write_result_and_honours_if_match(client):
+    r = await client.get("/api/config", headers=AUTH)
+    old, etag = r.text, r.headers["etag"]
+    new = old.replace("name: Play PS5", "name: Play Games")
+    stale = {**AUTH, "If-Match": "0" * 16}
+    assert (await client.put("/api/config", headers=stale, content=new)).status_code == 409
+    r = await client.put("/api/config", headers={**AUTH, "If-Match": etag}, content=new)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["saved"] is True and body["previous_revision"] == etag
+    assert body["revision"] == (await client.get("/api/config", headers=AUTH)).headers["etag"]
+
+
+async def test_put_config_invalid_lists_problems(client):
+    old = (await client.get("/api/config", headers=AUTH)).text
+    r = await client.put("/api/config", headers=AUTH, content=old.replace("input: Game", "input: X"))
+    assert r.status_code == 422
+    assert any("unknown input 'X'" in p for p in r.json()["problems"])
+
+
+async def test_get_config_has_etag(client):
+    r = await client.get("/api/config", headers=AUTH)
+    assert len(r.headers["etag"]) == 16
+    acts = (await client.get("/api/activities", headers=AUTH)).json()
+    assert acts["revision"] == r.headers["etag"]
 
 
 async def test_import_preview_does_not_save(client, paths):
@@ -151,7 +178,7 @@ async def test_put_config_dropping_current_activity_then_fix(client):
     del raw["activities"]["watch_appletv"]
     raw["global_buttons"].pop("ActivityTV")
     assert (await client.put("/api/config", headers=AUTH,
-                             content=yaml.safe_dump(raw))).status_code == 204
+                             content=yaml.safe_dump(raw))).status_code == 200
     assert (await client.post("/api/fix", headers=AUTH)).status_code == 200
     assert (await client.get("/api/state", headers=AUTH)).json()["current_activity"] is None
 

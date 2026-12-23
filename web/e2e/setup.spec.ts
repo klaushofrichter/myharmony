@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { login, startActivity } from './helpers';
+import { SECRET } from './env';
 
 test('check report shows warnings and switches', async ({ page }) => {
   await login(page);
@@ -54,4 +55,26 @@ test('an import preview lists activities that share a name', async ({ page }) =>
     name: 'hub.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(hub)),
   });
   await expect(page.getByRole('listitem').filter({ hasText: /^Watch TV$/ })).toHaveCount(2);
+});
+
+test('saving over a change made elsewhere is refused, not lost', async ({ page }) => {
+  await login(page);
+  await page.goto('/#/setup');
+  await page.getByRole('tab', { name: 'Config' }).click();
+  const editor = page.getByLabel('Configuration (YAML)');
+  await expect(editor).toHaveValue(/watch_appletv/);
+  // meanwhile someone else (e.g. Claude) changes the setup
+  const auth = { Authorization: `Bearer ${SECRET}` };
+  expect((await page.request.put('/api/global-buttons/ActivityMusic',
+    { headers: auth, data: { target: 'play_ps5' } })).ok()).toBe(true);
+  try {
+    await editor.fill((await editor.inputValue()).replace('name: Play PS5', 'name: Play Games'));
+    await page.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByTestId('config-error')).toContainText('changed elsewhere');
+    await page.getByRole('button', { name: 'Revert' }).click();
+    await expect(editor).toHaveValue(/ActivityMusic: play_ps5/);
+    await expect(editor).toHaveValue(/name: Play PS5/);
+  } finally { // leave the shared test server as it was
+    await page.request.delete('/api/global-buttons/ActivityMusic', { headers: auth });
+  }
 });

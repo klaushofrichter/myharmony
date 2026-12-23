@@ -13,10 +13,18 @@ from myharmony.config.model import Config, ConfigError
 
 
 def parse_config_yaml(text: str) -> Config:
+    return validate_raw(load_yaml(text))
+
+
+def load_yaml(text: str):
     try:
-        raw = yaml.safe_load(text) or {}
+        return yaml.safe_load(text) or {}
     except yaml.YAMLError as e:
         raise ConfigError(f"invalid YAML: {e}") from e
+
+
+def validate_raw(raw) -> Config:
+    """Validate plain data as a Config; ConfigError lists every problem, one per line."""
     try:
         return Config.model_validate(raw)
     except ValidationError as e:
