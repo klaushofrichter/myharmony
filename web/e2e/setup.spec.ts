@@ -50,7 +50,7 @@ test('an import preview lists activities that share a name', async ({ page }) =>
   await page.goto('/#/setup');
   await page.getByRole('tab', { name: 'Import' }).click();
   const activity = (id: string) => ({ id, label: 'Watch TV', fixit: {}, roles: {} });
-  const hub = { data: { device: [], activity: [activity('1'), activity('2')] } };
+  const hub = { data: { device: [{ id: '5', label: 'TV' }], activity: [activity('1'), activity('2')] } };
   await page.getByLabel('Harmony export file').setInputFiles({
     name: 'hub.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(hub)),
   });
@@ -77,4 +77,30 @@ test('saving over a change made elsewhere is refused, not lost', async ({ page }
   } finally { // leave the shared test server as it was
     await page.request.delete('/api/global-buttons/ActivityMusic', { headers: auth });
   }
+});
+
+test('the config tab shows the current setup, unless there are unsaved edits', async ({ page }) => {
+  await login(page);
+  await page.goto('/#/setup');
+  const config = page.getByRole('tab', { name: 'Config' });
+  await config.click();
+  const text = page.getByLabel('Configuration (YAML)');
+  await expect(text).toHaveValue(/watch_appletv/);
+  await page.request.put('/api/global-buttons/ActivityMusic', { data: { target: 'play_ps5' } });
+  try {
+    await page.getByRole('tab', { name: 'Check' }).click();
+    await config.click();
+    await expect(text).toHaveValue(/ActivityMusic: play_ps5/);
+  } finally {
+    await page.request.delete('/api/global-buttons/ActivityMusic');
+  }
+});
+
+test('a login that the server cannot answer says so', async ({ page }) => {
+  await page.route('**/api/login', (route) => route.fulfill({ status: 502, body: 'bad gateway' }));
+  await page.goto('/');
+  await page.fill('#secret', 'x');
+  await page.click('button[type=submit]');
+  await expect(page.getByRole('alert')).not.toContainText('Wrong secret');
+  await expect(page.getByRole('alert')).toBeVisible();
 });

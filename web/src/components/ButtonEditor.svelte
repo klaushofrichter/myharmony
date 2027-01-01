@@ -22,7 +22,7 @@
 
   // The parent makes a new editor for another key, activity or setup, so these start there.
   // svelte-ignore state_referenced_locally
-  const before = origin.source === 'global' ? origin.default : origin.steps;
+  const before = origin.source === 'global' ? own[name] ?? origin.default : origin.steps;
   // svelte-ignore state_referenced_locally
   const everywhere = origin.target ?? '';
   let steps = $state.raw<Step[]>(before);

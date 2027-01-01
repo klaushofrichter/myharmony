@@ -61,7 +61,7 @@ async def test_quick_holds_and_a_press_in_between(rig):
     await asyncio.gather(ex.button_down("VolumeUp"), ex.button_down("VolumeDown"),
                          ex.press("Mute"))
     assert signals(board) == [("hold", intro(4)), ("hold", intro(5)), ("send", intro(6))]
-    assert board.hold_ends == ["new signal", "new signal"]
+    assert board.hold_ends == ["stop", "new signal"]
     assert (await ex.button_up("VolumeUp")).ok and (await ex.button_up("VolumeDown")).ok
 
 

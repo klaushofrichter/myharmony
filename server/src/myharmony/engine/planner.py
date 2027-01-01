@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from myharmony.config.model import CommandStep, Config, DelayStep, Step
+from myharmony.config.model import CommandStep, Config, DelayStep, Device, Step
 from myharmony.engine.state import DeviceState
 
 
@@ -112,6 +112,18 @@ def assumed_states(config: Config, target: str | None) -> dict[str, dict[str, An
     """device id -> what its state is when the target runs, started by someone else."""
     return {dev_id: {"power": power, "input": inp}
             for dev_id, (power, inp) in _wanted(config, target).items() if power != "keep"}
+
+
+def command_effect(dev: Device, cur: DeviceState, command: str) -> dict[str, Any]:
+    """What a command changes that the planner relies on, when a button or a step sends it."""
+    if command == dev.power.on:
+        return {"power": "on"}
+    if command == dev.power.off or (command == dev.power.toggle and cur.power == "on"):
+        return {"power": "off", "input": None}
+    if command == dev.power.toggle and cur.power == "off":
+        return {"power": "on"}
+    inp = next((name for name, cmd in dev.inputs.items() if cmd == command), None)
+    return {"input": inp} if inp is not None else {}
 
 
 def plan_fix(config: Config, target: str | None) -> list[PlannedStep]:

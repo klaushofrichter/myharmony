@@ -33,4 +33,6 @@ it('complete: every step names a command, and waits are sensible', () => {
   expect(complete([{ ...mute, command: '' }])).toBe(false);
   expect(complete([{ kind: 'delay', delay_ms: NaN }])).toBe(false);
   expect(complete([{ kind: 'delay', delay_ms: -1 }])).toBe(false);
+  expect(complete([{ kind: 'delay', delay_ms: 60000 }])).toBe(true);
+  expect(complete([{ kind: 'delay', delay_ms: 60001 }])).toBe(false);
 });

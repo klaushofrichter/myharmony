@@ -10,6 +10,8 @@ from myharmony.buttons import BUTTONS, ROLE_BUTTONS
 from myharmony.ir import codes
 
 IR_DRIVER = "esp_ir"
+MAX_WAIT_MS = 60_000  # nothing else can be sent during a step, not even "off"
+MAX_REPEAT = 50
 
 
 class ConfigError(ValueError):
@@ -24,12 +26,12 @@ class CommandStep(_Model):
     kind: Literal["command"] = "command"
     device: str
     command: str
-    repeat: int = Field(default=1, ge=1)
+    repeat: int = Field(default=1, ge=1, le=MAX_REPEAT)
 
 
 class DelayStep(_Model):
     kind: Literal["delay"] = "delay"
-    delay_ms: int = Field(ge=0)
+    delay_ms: int = Field(ge=0, le=MAX_WAIT_MS)
 
 
 class WaitForStep(_Model):
@@ -37,7 +39,7 @@ class WaitForStep(_Model):
     device: str
     state: str
     equals: str
-    timeout_ms: int = Field(default=5000, ge=0)
+    timeout_ms: int = Field(default=5000, ge=0, le=MAX_WAIT_MS)
     on_timeout: Literal["abort", "continue"] = "abort"
 
 
@@ -67,7 +69,7 @@ class PowerSpec(_Model):
     on: str | None = None
     off: str | None = None
     toggle: str | None = None
-    warmup_ms: int = Field(default=0, ge=0)
+    warmup_ms: int = Field(default=0, ge=0, le=MAX_WAIT_MS)
     always_on: bool = False
 
 

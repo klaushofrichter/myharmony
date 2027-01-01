@@ -37,9 +37,12 @@ export function appOnly(steps: Step[], devices: DeviceInfo[]): boolean {
     && !devices.find((d) => d.id === s.device)?.ir_commands.includes(s.command)));
 }
 
+/** As in config/model.py: nothing else can be sent meanwhile. */
+export const MAX_WAIT_MS = 60000;
+
 export function complete(steps: Step[]): boolean {
   return steps.every((s) => s.kind === 'command' ? s.command !== ''
-    : s.kind === 'delay' ? Number.isInteger(s.delay_ms) && s.delay_ms >= 0 : true);
+    : s.kind === 'delay' ? Number.isInteger(s.delay_ms) && s.delay_ms >= 0 && s.delay_ms <= MAX_WAIT_MS : true);
 }
 
 export function inWords(steps: Step[], devices: DeviceInfo[]): string {

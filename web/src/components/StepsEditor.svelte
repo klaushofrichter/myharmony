@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { inWords, type DeviceInfo, type Step } from '../lib/edit';
+  import { inWords, MAX_WAIT_MS, type DeviceInfo, type Step } from '../lib/edit';
 
   let { steps, devices, onchange }: {
     steps: Step[];
@@ -37,9 +37,9 @@
         </select>
         {#if (step.repeat ?? 1) > 1}<span>×{step.repeat}</span>{/if}
       {:else if step.kind === 'delay'}
-        <label>Wait <input type="number" min="0" step="0.1" aria-label="Seconds of step {i + 1}"
+        <label>Wait <input type="number" min="0" max={MAX_WAIT_MS / 1000} step="0.1" aria-label="Seconds of step {i + 1}"
                            value={step.delay_ms / 1000}
-                           oninput={(e) => replace(i, { kind: 'delay', delay_ms: Math.round(e.currentTarget.valueAsNumber * 1000) })} /> s</label>
+                           oninput={(e) => replace(i, { kind: 'delay', delay_ms: Math.round(e.currentTarget.valueAsNumber * 1000) })} /> s{#if step.delay_ms > MAX_WAIT_MS}, at most {MAX_WAIT_MS / 1000}{/if}</label>
       {:else}
         <span class="wide">{inWords([step], devices)}</span>
       {/if}

@@ -4,7 +4,7 @@ from conftest import FIX
 
 from myharmony.config.model import CommandStep, WaitForStep
 from myharmony.config.store import load_config
-from myharmony.drivers.base import DriverRegistry
+from myharmony.drivers.base import DriverError, DriverRegistry
 from myharmony.drivers.fake import FakeDriver
 from myharmony.engine.executor import Executor
 from myharmony.engine.state import Loaded, StateStore
@@ -356,3 +356,94 @@ async def test_assume_sends_nothing_and_remembers():
     assert state.current_activity == "play_ps5"
     assert (state.get("ps5").power, state.get("avr").input) == ("on", "Game")
     assert (await ex.assume("watch_appletv")).ok and state.get("ps5").power == "off"
+
+
+# ---- what a button changed on a device -----------------------------------------
+
+
+async def test_an_input_chosen_by_a_button_is_remembered():
+    cfg, drv, state, ex = make()
+    cfg.activities["watch_appletv"].buttons["Red"] = [CommandStep(device="avr", command="InputGame")]
+    await ex.start_activity("watch_appletv")
+    await ex.press("Red")
+    assert state.get("avr").input == "Game"
+    drv.calls.clear()
+    assert (await ex.start_activity("watch_appletv")).ok
+    assert sent(drv) == ["avr.InputMediaPlayer"]
+
+
+async def test_power_switched_by_a_button_is_remembered():
+    cfg, drv, state, ex = make()
+    cfg.activities["watch_appletv"].buttons |= {
+        "Red": [CommandStep(device="avr", command="PowerOff")],
+        "Green": [CommandStep(device="avr", command="PowerOn")],
+        "Blue": [CommandStep(device="tv", command="PowerToggle")]}
+    await ex.start_activity("watch_appletv")
+    await ex.press("Red")
+    assert (state.get("avr").power, state.get("avr").input) == ("off", None)
+    await ex.press("Green")
+    assert state.get("avr").power == "on"
+    await ex.press("Blue")
+    assert state.get("tv").power == "off"
+    await ex.press("Blue")
+    assert state.get("tv").power == "on"
+    drv.calls.clear()
+    await ex.start_activity("watch_appletv")
+    # both were off and on again, so their inputs are not known
+    assert sent(drv) == ["tv.InputHdmi2", "avr.InputMediaPlayer"]
+
+
+async def test_a_toggle_of_unknown_power_stays_unknown():
+    _cfg, _drv, state, ex = make()
+    state.set("tv", power="unknown")
+    await ex.send_command("tv", "PowerToggle")
+    assert state.get("tv").power == "unknown"
+
+
+async def test_off_after_the_running_activity_was_deleted_runs_the_off_steps(tmp_path):
+    cfg, drv, _state, ex = make()
+    cfg.off_steps = [CommandStep(device="avr", command="Mute")]
+    ex.state = StateStore(tmp_path / "state.json")
+    await ex.start_activity("watch_appletv")
+    new = cfg.model_copy(deep=True)
+    del new.activities["watch_appletv"]
+    new.global_buttons.pop("ActivityTV")
+    await ex.reload(new)
+    ex.state = StateStore.load(tmp_path / "state.json")  # also after a restart
+    await ex.start_activity(None)
+    assert sent(drv)[-1] == "avr.Mute"
+    drv.calls.clear()
+    await ex.start_activity(None)
+    assert sent(drv) == []  # only once
+
+
+# ---- holds: one at a time, and all of them in the log -----------------------------
+
+
+async def test_a_second_button_ends_the_hold_of_the_first():
+    _cfg, drv, _state, ex = make(supports_hold=True)
+    await ex.start_activity("watch_appletv")
+    drv.calls.clear()
+    await ex.button_down("VolumeUp")
+    await ex.button_down("VolumeDown")
+    await ex.button_up("VolumeUp")  # comes late
+    assert drv.calls == [("hold_start", "avr", "VolumeUp"), ("hold_stop", "avr", "VolumeUp"),
+                         ("hold_start", "avr", "VolumeDown")]
+    await ex.button_up("VolumeDown")
+    assert drv.calls[-1] == ("hold_stop", "avr", "VolumeDown")
+
+
+async def test_native_holds_are_in_the_log():
+    _cfg, drv, _state, ex = make(supports_hold=True)
+    await ex.start_activity("watch_appletv")
+    before = ex.sends
+    r = await ex.button_down("VolumeUp")
+    await ex.button_up("VolumeUp")
+    assert r.sent == ["avr.VolumeUp"] and ex.sends == before + 1
+    assert (ex.history[-1].command, ex.history[-1].ok) == ("VolumeUp", True)
+
+    async def broken(*_args, **_kw):
+        raise DriverError("the IR device is offline")
+    drv.hold_start = broken
+    assert not (await ex.button_down("VolumeUp")).ok
+    assert (ex.history[-1].ok, ex.history[-1].error) == (False, "the IR device is offline")

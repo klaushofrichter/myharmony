@@ -84,6 +84,8 @@ WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world
 DELETE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 DEVICES = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True)
 
+SLOW = httpx.Timeout(30, read=600)
+
 
 class Api:
     """The myharmony HTTP API. Writes carry If-Match with the revision Claude last read
@@ -96,8 +98,10 @@ class Api:
 
     async def call(self, method: str, path: str, *, json: Any = None,
                    params: dict | None = None, write: bool = False,
-                   headers: dict | None = None) -> Any:
+                   headers: dict | None = None, slow: bool = False) -> Any:
+        """slow: the answer comes only when the devices are done, waits included."""
         headers = dict(headers or {})
+        timeout = SLOW if slow else httpx.USE_CLIENT_DEFAULT
         if write:
             if self.revision is None:
                 raise ToolError("I don't know the current setup yet (or it changed). "
@@ -105,7 +109,10 @@ class Api:
             headers["If-Match"] = self.revision
         try:
             r = await self.client.request(method, path, json=json, params=params,
-                                          headers=headers)
+                                          headers=headers, timeout=timeout)
+        except httpx.ReadTimeout:
+            raise ToolError("The server has not answered in time, but it may still be working "
+                            "on this. Look with describe_setup before trying again.") from None
         except httpx.TransportError:
             raise ToolError(f"Cannot reach the myharmony server at {self.client.base_url}. "
                             "Check MYHARMONY_URL and that the server is running.") from None
@@ -283,13 +290,14 @@ def build_server(api: Api, archive: Archive | None = None, bridge: list[str] | N
     async def start_activity(id: str) -> dict[str, Any]:
         """Controls real devices (unless the server is in simulation mode): starts an
         activity, or "off" to turn everything off. Only when the owner asks to try it."""
-        return await api.call("POST", f"/api/activities/{id}/start")
+        return await api.call("POST", f"/api/activities/{id}/start", slow=True)
 
     @server.tool(annotations=DEVICES)
     async def press_button(name: str) -> dict[str, Any]:
         """Controls real devices (unless the server is in simulation mode): presses a
         remote button in the current activity. Only when the owner asks to try it."""
-        return await api.call("POST", f"/api/buttons/{name}", json={"event": "press"})
+        return await api.call("POST", f"/api/buttons/{name}", json={"event": "press"},
+                              slow=True)
 
     @server.tool(annotations=WRITE)
     async def learn_command(device: str, command: str, replace: bool = False) -> dict[str, Any]:
@@ -338,7 +346,8 @@ def build_server(api: Api, archive: Archive | None = None, bridge: list[str] | N
     async def test_command(device: str, command: str) -> dict[str, Any]:
         """Controls a real device (unless the server is in simulation mode): sends one
         command once. Only when the owner asks to try it."""
-        return await api.call("POST", f"/api/devices/{device}/test", json={"command": command})
+        return await api.call("POST", f"/api/devices/{device}/test",
+                              json={"command": command}, slow=True)
 
     @server.tool(annotations=WRITE)
     async def save_remote(id: str, activities: list[str] | None) -> dict[str, Any]:

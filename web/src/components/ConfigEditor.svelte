@@ -8,11 +8,14 @@
   let saved = $state(false);
   let busy = $state(false);
 
-  async function load() {
+  const edited = () => drafts.config !== drafts.loaded;
+
+  async function load(evenIfEdited: boolean) {
     error = '';
     try {
       const { text, revision } = await getVersioned('/api/config');
-      drafts.config = text;
+      if (edited() && !evenIfEdited) return; // typed while it was loading
+      drafts.config = drafts.loaded = text;
       drafts.revision = revision;
     } catch (e) {
       error = errorText(e, 'Could not load the config: ');
@@ -21,8 +24,10 @@
 
   async function save() {
     busy = true; error = ''; saved = false;
+    const text = drafts.config ?? '';
     try {
-      const result = await putText('/api/config', drafts.config ?? '', drafts.revision);
+      const result = await putText('/api/config', text, drafts.revision);
+      drafts.loaded = text;
       if (result?.revision) drafts.revision = result.revision;
       saved = true;
       onsaved();
@@ -37,7 +42,7 @@
     }
   }
 
-  onMount(() => { if (drafts.config === null) load(); });
+  onMount(() => { if (!edited()) load(false); });
 </script>
 
 <p class="muted">The whole setup as YAML. Saving checks it first; if anything is wrong, nothing changes.</p>
@@ -45,7 +50,7 @@
           oninput={() => (saved = false)}></textarea>
 <div class="actions">
   <button class="primary" onclick={save} disabled={busy}>Save</button>
-  <button onclick={load} disabled={busy}>Revert</button>
+  <button onclick={() => load(true)} disabled={busy}>Revert</button>
   {#if saved}<span class="ok">Saved</span>{/if}
 </div>
 {#if error}<p class="error-box" role="alert" data-testid="config-error">{error}</p>{/if}

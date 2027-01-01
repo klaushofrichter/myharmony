@@ -27,7 +27,7 @@ export function bindButton(el: HTMLElement | SVGElement, name: string, repeats: 
   };
 
   const onDown = (e: Event) => {
-    if (disabled()) return;
+    if (disabled() || (e as PointerEvent).button) return; // only the main mouse button
     // Touch pointers are captured implicitly, which would hide "finger slid off the button".
     const id = (e as PointerEvent).pointerId;
     if (id !== undefined && el.hasPointerCapture?.(id)) el.releasePointerCapture(id);

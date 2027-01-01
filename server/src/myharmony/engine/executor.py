@@ -21,6 +21,7 @@ from myharmony.drivers.base import Driver, DriverError, DriverRegistry, MissingC
 from myharmony.engine.planner import (
     PlannedStep,
     assumed_states,
+    command_effect,
     plan_fix,
     plan_switch,
     toggle_only,
@@ -49,6 +50,10 @@ class SendRecord(BaseModel):
 
 
 HISTORY_SIZE = 200
+
+
+def _now() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
 class _Abort(Exception):
@@ -93,6 +98,7 @@ class Executor:
             await self._stop_all_holds_locked()
             self.config = config
             if self.state.current_activity not in config.activities:
+                self.state.orphaned = self.state.current_activity is not None or self.state.orphaned
                 self.state.current_activity = None
             self.state.save()
 
@@ -107,6 +113,7 @@ class Executor:
             for device, state in assumed_states(self.config, activity).items():
                 self.state.set(device, source="assumed", **state)
             self.state.current_activity = activity
+            self.state.orphaned = False
             self.state.save()
             return RunResult(ok=True)
 
@@ -131,30 +138,29 @@ class Executor:
             return await self._run([PlannedStep(step=s) for s in act.screen[index].steps])
 
     async def send_command(self, device: str, command: str) -> RunResult:
-        """One command of one device, once: for trying it out. Changes no state."""
+        """One command of one device, once: for trying it out."""
         async with self._lock:
             return await self._run([PlannedStep(step=CommandStep(device=device, command=command))])
 
     async def button_down(self, button: str) -> RunResult:
         async with self._lock:
-            await self._stop_hold_locked(button)  # a repeated "down" restarts the hold
+            # One at a time, like a real remote; a repeated "down" restarts the hold.
+            await self._stop_all_holds_locked()
             resolved = resolve_button(self.config, self.state.current_activity, button)
             if not isinstance(resolved, list) or not repeats_while_held(button, resolved):
                 return await self._press_locked(button)
             step = resolved[0]
-            sent: list[str] = []
+            sent = [f"{step.device}.{step.command}"]
             try:
                 drv, action = self._resolve(step)
                 now = time.monotonic()
                 hold = _Hold(step.device, step.command, drv, action, native=False,
                              started=now, confirmed=now)
-                if await drv.hold_start(step.device, action, command=step.command):
-                    hold.native = True
-                else:
+                hold.native = await self._hold_start(drv, step.device, action, step.command)
+                if not hold.native:
                     await self._send(drv, step.device, action, step.command)
-                    sent.append(f"{step.device}.{step.command}")
             except DriverError as e:
-                return RunResult(ok=False, sent=sent, error=str(e))
+                return RunResult(ok=False, error=str(e))
             hold.task = asyncio.create_task(self._hold_loop(button, hold))
             self._holds[button] = hold
             return RunResult(ok=True, sent=sent)
@@ -198,11 +204,12 @@ class Executor:
             return RunResult(ok=True)
         if isinstance(resolved, str):
             return await self._start_locked(None if resolved == OFF else resolved)
-        return await self._run([PlannedStep(step=s) for s in resolved])  # no state change
+        return await self._run([PlannedStep(step=s) for s in resolved])
 
     async def _start_locked(self, target: str | None) -> RunResult:
         await self._stop_all_holds_locked()
-        same = target == self.state.current_activity
+        # After the running activity was deleted, nothing runs, but it was never turned off.
+        same = target == self.state.current_activity and not self.state.orphaned
         # A remote that was loaded switches devices by itself, so memory may be wrong.
         resend = bool(self.state.loaded)
         plan = plan_switch(self.config, self.state.all(), target, include_extras=not same,
@@ -213,6 +220,7 @@ class Executor:
                                 for name in toggle_only(self.config, target)]
         if result.ok:
             self.state.current_activity = target
+            self.state.orphaned = False
         self.state.save()
         return result
 
@@ -245,19 +253,33 @@ class Executor:
 
     async def _send(self, drv: Driver, device: str, action: dict[str, Any],
                     command: str) -> None:
-        """Every driver send goes through here, so the history sees all of them."""
-        at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
-        failure: DriverError | None = None
+        """Every driver send goes through here or _hold_start, so the history sees them all."""
+        at = _now()
         try:
             await drv.send(device, action, command=command)
         except DriverError as e:
-            failure = e
+            self._record(at, drv, device, command, e)
+            raise
+        self._record(at, drv, device, command)
+
+    async def _hold_start(self, drv: Driver, device: str, action: dict[str, Any],
+                          command: str) -> bool:
+        at = _now()
+        try:
+            native = await drv.hold_start(device, action, command=command)
+        except DriverError as e:
+            self._record(at, drv, device, command, e)
+            raise
+        if native:
+            self._record(at, drv, device, command)
+        return native
+
+    def _record(self, at: str, drv: Driver, device: str, command: str,
+                failure: DriverError | None = None) -> None:
         self.sends += 1
         self.history.append(SendRecord(at=at, device=device, command=command, driver=drv.name,
                                        ok=failure is None,
                                        error=None if failure is None else str(failure)))
-        if failure is not None:
-            raise failure
 
     def _resolve(self, step: CommandStep) -> tuple[Driver, dict[str, Any]]:
         """The driver and action for a command; DriverError if it can't be sent as configured."""
@@ -300,11 +322,17 @@ class Executor:
                     for _ in range(step.repeat):
                         await self._send(drv, step.device, action, step.command)
                         sent.append(f"{step.device}.{step.command}")
-                    if planned.effect_device is not None:
-                        self.state.set(planned.effect_device, source="assumed", **planned.effect)
+                        self._remember(step.device, planned.effect
+                                       or command_effect(self.config.devices[step.device],
+                                                         self.state.get(step.device), step.command))
         except (DriverError, _Abort) as e:
             return RunResult(ok=False, sent=sent, error=str(e), warnings=warnings)
         return RunResult(ok=True, sent=sent, warnings=warnings)
+
+    def _remember(self, device: str, effect: dict[str, Any]) -> None:
+        if effect:
+            self.state.set(device, source="assumed", **effect)
+            self.state.save()
 
     async def _wait_for(self, step: WaitForStep) -> None:
         deadline = time.monotonic() + step.timeout_ms / 1000

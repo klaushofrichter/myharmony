@@ -190,3 +190,13 @@ def test_ir_codes_are_those_that_go_out_as_infrared(basic_raw):
     dev["drivers"] = ["fake", "esp_ir"]
     dev["commands"]["Mute"]["fake"] = {}
     assert ir_codes(Config.model_validate(basic_raw).devices["avr"]) == {}
+
+
+@pytest.mark.parametrize("step", [
+    {"delay_ms": 1_500_000}, {"device": "avr", "command": "Mute", "repeat": 1000},
+    {"device": "avr", "state": "power", "equals": "on", "timeout_ms": 1_500_000}])
+def test_steps_that_would_block_the_remote_for_long_are_refused(basic_raw, step):
+    """Nothing else can be sent while a step runs."""
+    basic_raw["off_steps"] = [step]
+    with pytest.raises(ConfigError, match="less than or equal"):
+        validate_raw(basic_raw)
