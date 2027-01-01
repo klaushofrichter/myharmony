@@ -126,3 +126,25 @@ for (const where of ['Simple', 'Smart Control']) {
     await expect(page.getByLabel('Extras')).toHaveCount(0);
   });
 }
+
+test('"already running" is offered only when a real remote may have started something', async ({ page }) => {
+  await login(page);
+  await startActivity(page, 'Watch Apple TV');
+  await page.getByText('Simple').click();
+  await expect(page.getByText('Started with the real remote?')).toHaveCount(0);
+  await page.route('**/api/remote', async (route) => { // as after loading a remote
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), loaded_at: '2027-01-01T00:00:00Z' } });
+  });
+  const before = (await sent(page)).length;
+  for (const where of ['Simple', 'Harmony 550', 'Smart Control']) {
+    await page.getByRole('radio', { name: where }).click();
+    await expect(page.getByText('Started with the real remote?')).toBeVisible();
+  }
+  await page.getByRole('radio', { name: 'Simple' }).click();
+  await page.getByText('Started with the real remote?').click();
+  await expect(page.getByRole('button', { name: 'Watch Apple TV is already running' })).toHaveCount(0); // known
+  await page.getByRole('button', { name: 'Play PS5 is already running' }).click();
+  await expect(page.getByRole('button', { name: 'Play PS5', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect((await sent(page)).length).toBe(before);
+});

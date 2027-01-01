@@ -91,6 +91,7 @@ export interface RemoteInfo {
   buttons: Record<string, { does: string; repeats: boolean }>;
   screen: { label: string; does: string }[];
   revision: string;
+  loaded_at: string | null; // when a real remote was last loaded with the setup
 }
 export interface ScreenInfo { columns: number; rows: number; chars: number; keys: string[] }
 /** server/src/myharmony/remotes/<id>/remote.json, and which activities it has. */

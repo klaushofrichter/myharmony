@@ -148,6 +148,13 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
             raise HTTPException(status_code=404, detail=f"unknown activity '{activity_id}'")
         return await executor.start_activity(activity_id)
 
+    @app.post("/api/activities/{activity_id}/assume", dependencies=auth)
+    async def assume(activity_id: str) -> RunResult:
+        """It is already running: a real remote started it."""
+        if activity_id not in executor.config.activities:
+            raise HTTPException(status_code=404, detail=f"unknown activity '{activity_id}'")
+        return await executor.assume(activity_id)
+
     @app.post("/api/fix", dependencies=auth)
     async def fix() -> RunResult:
         return await executor.fix()
@@ -179,7 +186,9 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
                 "activities": [{"id": k, "name": a.name, "short_name": a.short_name}
                                for k, a in cfg.activities.items()],
                 "buttons": buttons, "screen": screen_entries(cfg, current),
-                "revision": service.revision}
+                "revision": service.revision,
+                # when a real remote was last loaded; null = the server alone switches devices
+                "loaded_at": max((r.at for r in executor.state.loaded.values()), default=None)}
 
     @app.get("/api/ir", dependencies=auth)
     async def ir_status():

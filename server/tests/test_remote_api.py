@@ -168,3 +168,14 @@ async def test_remotes_that_cannot_be_loaded(client):
     for bad in ({}, {"fingerprint": "x", "extra": 1}, {"fingerprint": "x" * 1000}):
         r = await client.post("/api/remotes/harmony-550/loaded", json=bad)
         assert r.status_code == 422
+
+
+async def test_already_running(client, driver):
+    assert (await client.get("/api/remote")).json()["loaded_at"] is None
+    r = await client.post("/api/remotes/harmony-550/loaded", json={"fingerprint": None})
+    assert (await client.get("/api/remote")).json()["loaded_at"] == r.json()["at"]
+    r = await client.post("/api/activities/play_ps5/assume")
+    assert r.json()["ok"] and driver.calls == []
+    assert (await client.get("/api/remote")).json()["current"] == "play_ps5"
+    for unknown in ("nope", "off"):
+        assert (await client.post(f"/api/activities/{unknown}/assume")).status_code == 404

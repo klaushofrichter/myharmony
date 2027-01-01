@@ -8,6 +8,7 @@
   import { pollWhileVisible } from '../lib/poll';
   import { leave, server } from '../lib/shared.svelte';
   import ActivityChips from '../components/ActivityChips.svelte';
+  import AlreadyRunning from '../components/AlreadyRunning.svelte';
   import CustomizeRemote from '../components/CustomizeRemote.svelte';
   import PictureRemote from '../components/PictureRemote.svelte';
   import ScreenEntries from '../components/ScreenEntries.svelte';
@@ -112,6 +113,7 @@
     <ScreenEntries {info} {run} />
     <SimpleRemote {info} {run} {send} />
   {/if}
+  {#if !remote || mode === 'use'}<AlreadyRunning {info} {run} {refresh} />{/if}
 {:else}
   <p class="hint">Loading…</p>
 {/if}
