@@ -1,7 +1,8 @@
 # Add a remote
 
-A remote is a folder with two files. No program code is needed: the server finds the folder,
-and the web app shows the remote, uses it and edits what its keys do.
+A remote is a folder with two files. The server finds the folder, and the web app shows the
+remote, uses it and edits what its keys do. The only code you may have to touch is a list of
+names, if a key does something no other remote has.
 
 ```
 server/src/myharmony/remotes/<id>/
@@ -28,7 +29,9 @@ manufacturer's artwork or logo. The name in plain text is fine.
 - Every key is one element, usually a group, with `id="key-<key>"`. Put everything that
   belongs to the key inside, including its label: the whole group is clickable.
 - A rocker such as Vol + / − is two keys, so draw two shapes.
-- A remote with a screen has a rectangle with `id="screen"`. Leave it empty.
+- A remote with a screen has a `rect` with `id="screen"` and its own `x`, `y`, `width` and
+  `height`; a `transform` is not seen. Leave it empty: the app writes a heading line and the
+  entries into it.
 - No other ids. Only these elements: `svg`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`,
   `polyline`, `polygon`, `text`, `tspan`, `title`. Colors and sizes are attributes. Styles,
   classes, scripts, images, links, gradients and comments are refused, because the page puts
@@ -56,20 +59,21 @@ manufacturer's artwork or logo. The name in plain text is fine.
 |---|---|
 | `buttons` | keys a user can assign. `key` is the shape's id without `key-`. `function` is the shared name, see below. `label` is what screen readers say. |
 | `fixed` | keys nobody can assign. `does` is `off` (everything off), `activities` (show the list), `page-back`, `page-next` (turn the screen's page) or `none`. |
-| `screen` | entries side by side and below each other, how many characters of an entry fit, and the keys beside the entries in reading order. Leave it out if there is no screen. |
+| `screen` | `columns` and `rows` of entries, and `chars`, how many characters of an entry fit; longer ones are cut and get a “…”. `keys` are the keys beside the entries in reading order: they need shapes, but are listed only here, and are called “Screen entry 1” and so on. Leave `screen` out if there is none. If more entries exist than fit, `page-back` and `page-next` keys turn the page, or a click on the page number. |
 | `loader` | how a setup gets onto the real remote. Leave it out: only the Harmony 550 has one. |
 
 `function` is a name from `BUTTONS` in `server/src/myharmony/buttons.py`. All remotes and the
 phone app share these names, so "Mute" in an activity is Mute everywhere. Choose by what the key
 is for, not by what is printed on it: "Prev" on the 550 is `Back`. Each function can be on one
-key only. If nothing fits, add a name at the end of `BUTTONS`, and to a role in
-`ROLE_BUTTONS` if a device should get it without being asked.
+key only. If nothing fits, add a name at the end of `BUTTONS`. Add it to a role in `ROLE_BUTTONS`
+if a device should get it without being asked, and to `REPEATING_BUTTONS` if holding the key
+should repeat it.
 
 ## 4. Check it
 
 ```sh
 cd server
-python -m myharmony.remotes check
+.venv/bin/python -m myharmony.remotes check
 ```
 
 The check lists everything that is missing or not allowed. Repeat until it says "good". The
@@ -77,5 +81,12 @@ tests run the same check over every folder, so there is no test to write.
 
 ## 5. Try it
 
-Start the server in simulation mode (see the README), open the Remote tab, and choose your
-remote. In "Use", click every key once. Look at it on a narrow window too.
+Start the server in simulation mode as the README says, with a copy of
+`server/tests/fixtures/config-basic.yaml` as the setup, because the app may change it. Leave
+`MYHARMONY_BIND` out. Open the Remote tab and choose your remote.
+
+Start an activity, then click every key in "Use". The log on the Setup page shows what was sent.
+A grey key is not a mistake: this activity has nothing for it, which is always so for a new name.
+Give it a command in "Customize" and try again. Look at it in a narrow window too.
+
+Finally run all checks that `AGENTS.md` lists.

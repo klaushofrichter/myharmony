@@ -18,10 +18,9 @@ def test_every_remote_passes(folder):
     assert check_folder(folder) == []
 
 
-def test_both_remotes_are_there():
+def test_our_two_remotes_are_there():
     found = remotes.load_all()
-    assert list(found) == ["harmony-550", "harmony-smart-control"]
-    r550, smart = found.values()
+    r550, smart = found["harmony-550"], found["harmony-smart-control"]
     assert (r550.screen.columns, r550.screen.rows, r550.screen.chars) == (2, 2, 9)
     assert r550.loader.profile == "harmony-550" and r550.name == "Harmony 550"
     assert smart.screen is None and smart.loader is None

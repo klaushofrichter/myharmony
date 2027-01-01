@@ -127,6 +127,6 @@
   .hint { color: var(--muted); text-align: center; }
   .choice { display: flex; gap: 4px; margin-bottom: 16px; padding: 4px; border-radius: 12px; background: var(--panel); }
   .mode { width: min(100%, 260px); margin-inline: auto; }
-  .choice button { flex: 1; padding: 6px 4px; min-height: 40px; border-radius: 9px; font-size: 14px; color: var(--muted); background: transparent; }
+  .choice button { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 6px 4px; min-height: 40px; border-radius: 9px; font-size: 14px; color: var(--muted); background: transparent; }
   .choice button[aria-checked='true'] { background: var(--key-active); color: var(--text); }
 </style>

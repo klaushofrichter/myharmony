@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { login, sent, startActivity } from './helpers';
+import { expect, type Page } from '@playwright/test';
+import { login, sent, startActivity, test } from './helpers';
 
 const key = (page: Page, name: string) => page.locator(`[data-key="${name}"]`);
 
@@ -89,11 +89,11 @@ test('the screen starts activities, shows their entries and turns pages', async 
   await page.request.post('/api/activities/off/start');
   await choose(page, 'Harmony 550');
   const screen = page.getByTestId('remote-screen');
-  await expect(screen.getByRole('button')).toHaveText(['Watch App…', 'Play PS5', 'Movies']);
+  await expect(screen.locator('.entries button')).toHaveText(['Watch App…', 'Play PS5', 'Movies']);
   await key(page, 'screen-3').click(); // third in reading order: second row, left
-  await expect(screen.getByRole('button')).toHaveText(['Game', 'Player', 'Louder', 'Softer']);
+  await expect(screen.locator('.entries button')).toHaveText(['Game', 'Player', 'Louder', 'Softer']);
   await key(page, 'screen-right').click();
-  await expect(screen.getByRole('button')).toHaveText(['Quiet']);
+  await expect(screen.locator('.entries button')).toHaveText(['Quiet']);
   const before = (await sent(page)).length;
   await key(page, 'screen-1').click();
   await expect.poll(async () => (await sent(page)).slice(before)).toEqual(['avr: Mute']);
@@ -200,4 +200,22 @@ test('a load is noticed without a reload of the page', async ({ page }) => {
   await expect(page.getByLabel('On the real remote')).toContainText('not on the Harmony 550 yet');
   at = '2027-01-01T12:00:00Z';
   await expect(page.getByLabel('On the real remote')).toContainText('up to date', { timeout: 8000 });
+});
+
+test('without keys for it, the screen itself turns the page', async ({ page }) => {
+  await login(page);
+  await page.route('**/api/remotes', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const remote = body.remotes.find((r: { id: string }) => r.id === 'harmony-550');
+    remote.screen.rows = remote.screen.columns = 1;
+    for (const k of remote.fixed) if (k.does.startsWith('page-')) k.does = 'none';
+    await route.fulfill({ response, json: body });
+  });
+  await page.reload();
+  await page.getByRole('radio', { name: 'Harmony 550' }).click();
+  const screen = page.getByTestId('remote-screen');
+  await expect(screen).toContainText('1/');
+  await screen.getByRole('button', { name: 'Next page' }).click();
+  await expect(screen).toContainText('2/');
 });

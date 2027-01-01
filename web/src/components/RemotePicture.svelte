@@ -30,13 +30,15 @@
     const root = host.querySelector('svg');
     if (!root) return;
     area = screenArea(root);
-    keys = keyElements(root, [...labels.keys()]);
-    for (const [key, el] of keys) {
+    // Not read back from `keys`: this effect would then start itself again and again.
+    const found = keyElements(root, [...labels.keys()]);
+    for (const [key, el] of found) {
       el.setAttribute('role', 'button');
       el.setAttribute('tabindex', '0');
       el.setAttribute('data-key', key);
       el.setAttribute('aria-label', labels.get(key)!);
     }
+    keys = found;
   });
 
   // A string, so that a refresh with the same answer does not bind again and end a hold.

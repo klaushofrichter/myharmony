@@ -88,7 +88,8 @@
 {#snippet lcd()}
   {#if remote.screen}
     <RemoteScreen screen={remote.screen} {heading} entries={all[shown]} page={shown}
-                  pageCount={all.length} busy={busy !== null} {tap} />
+                  pageCount={all.length} busy={busy !== null} {tap}
+                  turn={() => (page = (shown + 1) % all.length)} />
   {/if}
 {/snippet}
 

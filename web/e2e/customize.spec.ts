@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { login, sent, startActivity } from './helpers';
+import { expect, type Page } from '@playwright/test';
+import { login, sent, startActivity, test } from './helpers';
 
 const key = (page: Page, name: string) => page.locator(`[data-key="${name}"]`);
 const editor = (page: Page) => page.getByTestId('editor');
@@ -248,4 +248,18 @@ test('a conflict keeps the typed names', async ({ page }) => {
   await expect(editor(page).getByLabel('Short name')).toHaveValue('Mine');
   await editor(page).getByRole('button', { name: 'Load the new version' }).click();
   await expect(editor(page).getByLabel('Short name')).toHaveValue('Theirs');
+});
+
+test('the editor of the activity before is gone while the next one loads', async ({ page }) => {
+  await customize(page);
+  await key(page, 'a').click();
+  await expect(editor(page)).toBeVisible();
+  let go = () => {};
+  const held = new Promise<void>((resolve) => { go = resolve; });
+  await page.route('**/api/activities/movie_night', async (route) => { await held; await route.continue(); });
+  await page.getByLabel('Activity', { exact: true }).selectOption('movie_night');
+  await expect(page.getByText('Loading…')).toBeVisible();
+  await expect(editor(page)).toHaveCount(0);
+  go();
+  await expect(editor(page)).toBeVisible();
 });

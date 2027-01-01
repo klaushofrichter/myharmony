@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { login, sent, startActivity } from './helpers';
+import { expect } from '@playwright/test';
+import { login, sent, startActivity, test } from './helpers';
 
 test('wrong secret is refused', async ({ page }) => {
   await page.goto('/');

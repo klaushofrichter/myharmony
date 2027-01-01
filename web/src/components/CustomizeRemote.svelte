@@ -119,6 +119,8 @@
           <ActivityListEditor {remote} activities={info.activities} revision={info.revision}
                               onsaved={saved} reload={saved} />
         {/key}
+      {:else if loaded && loaded.activity !== activity}
+        <p class="muted">Loading…</p>
       {:else if loaded && selected === 'screen'}
         {#key `${edition} ${loaded.activity} ${loaded.revision}`}
           <ScreenEditor activity={loaded.activity} data={loaded.data} devices={loaded.devices} screen={remote.screen}

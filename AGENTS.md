@@ -20,7 +20,7 @@ in one setup; no remote or app has a setup of its own.
 
 ## Extend it
 
-- [Add a remote](docs/extending/add-a-remote.md): two data files, no code.
+- [Add a remote](docs/extending/add-a-remote.md): two data files.
 - [Add a device](docs/extending/add-a-device.md), such as a TV: data in the owner's setup, no code.
 - [Add a driver](docs/extending/add-a-driver.md): code, when a device cannot be reached by
   infrared.

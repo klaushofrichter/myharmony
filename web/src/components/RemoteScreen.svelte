@@ -2,7 +2,7 @@
   import type { ScreenInfo } from '../lib/api';
   import { cut } from '../lib/picture';
 
-  let { screen, heading, entries, page, pageCount, busy = false, tap, open }: {
+  let { screen, heading, entries, page, pageCount, busy = false, tap, open, turn }: {
     screen: ScreenInfo;
     heading: string;
     entries: string[]; // of this page, in reading order
@@ -11,13 +11,20 @@
     busy?: boolean;
     tap?: (index: number) => void; // within the page
     open?: () => void; // a click anywhere on the screen
+    turn?: () => void; // to the next page; also for remotes without keys for it
   } = $props();
 </script>
 
 <!-- With a keyboard, the entries and the keys beside the screen do the same. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="lcd" class:clickable={open} data-testid="remote-screen" onclick={open}>
-  <p>{heading}{pageCount > 1 ? ` ${page + 1}/${pageCount}` : ''}</p>
+  <p>
+    <span>{heading}</span>
+    {#if pageCount > 1}
+      {#if turn}<button aria-label="Next page" title="Next page" onclick={turn}>{page + 1}/{pageCount}</button>
+      {:else}{page + 1}/{pageCount}{/if}
+    {/if}
+  </p>
   <div class="entries" style:grid-template-columns="repeat({screen.columns}, minmax(0, 1fr))"
        style:grid-template-rows="repeat({screen.rows}, minmax(0, 1fr))">
     {#each entries as text, i (i)}
@@ -38,7 +45,9 @@
     font-size: 4.4cqw;
   }
   .clickable { cursor: pointer; }
-  p { margin: 0; padding-bottom: 0.6cqw; border-bottom: 1px solid #1c2417; font-size: 3.6cqw; white-space: nowrap; overflow: hidden; }
+  p { display: flex; justify-content: space-between; gap: 2cqw; margin: 0; padding-bottom: 0.6cqw; border-bottom: 1px solid #1c2417; font-size: 3.6cqw; white-space: nowrap; }
+  span { overflow: hidden; }
+  p button { padding-inline: 2cqw; text-decoration: underline; }
   .entries { flex: 1; display: grid; min-height: 0; }
   button {
     all: unset;

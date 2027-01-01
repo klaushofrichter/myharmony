@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { login, startActivity } from './helpers';
+import { expect } from '@playwright/test';
+import { login, startActivity, test } from './helpers';
 import { SECRET } from './env';
 
 test('check report shows warnings and switches', async ({ page }) => {

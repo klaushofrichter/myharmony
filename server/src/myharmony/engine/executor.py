@@ -84,6 +84,7 @@ class Executor:
         self._lock = asyncio.Lock()
         self._holds: dict[str, _Hold] = {}
         self.history: deque[SendRecord] = deque(maxlen=HISTORY_SIZE)
+        self.sends = 0  # all of them, also those the history dropped
 
     # ---- public API -------------------------------------------------------
 
@@ -251,6 +252,7 @@ class Executor:
             await drv.send(device, action, command=command)
         except DriverError as e:
             failure = e
+        self.sends += 1
         self.history.append(SendRecord(at=at, device=device, command=command, driver=drv.name,
                                        ok=failure is None,
                                        error=None if failure is None else str(failure)))

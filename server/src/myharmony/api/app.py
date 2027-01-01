@@ -200,7 +200,7 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
 
     @app.get("/api/log", dependencies=auth)
     async def send_log():
-        return {"entries": [r.model_dump() for r in executor.history]}
+        return {"entries": [r.model_dump() for r in executor.history], "total": executor.sends}
 
     @app.get("/api/config", dependencies=auth, response_class=PlainTextResponse)
     async def get_config():
