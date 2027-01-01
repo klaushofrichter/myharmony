@@ -6,8 +6,9 @@
   import { rememberedRemote } from '../lib/picture';
   import { orderedSender } from '../lib/sender';
   import { pollWhileVisible } from '../lib/poll';
-  import { server } from '../lib/shared.svelte';
+  import { leave, server } from '../lib/shared.svelte';
   import ActivityChips from '../components/ActivityChips.svelte';
+  import CustomizeRemote from '../components/CustomizeRemote.svelte';
   import PictureRemote from '../components/PictureRemote.svelte';
   import ScreenEntries from '../components/ScreenEntries.svelte';
   import Toast from '../components/Toast.svelte';
@@ -18,6 +19,7 @@
   let remotesAt: string | null = null; // the setup's revision they were read with
   let drawings = $state.raw<Record<string, string>>({});
   let chosen = $state('simple');
+  let mode = $state<'use' | 'customize'>('use'); // always starts with Use
   let busy = $state<string | null>(null); // activity being started
   let toast = $state<{ message: string; bad: boolean } | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -88,14 +90,22 @@
     <div class="choice" role="radiogroup" aria-label="Show as">
       {#each [{ id: 'simple', name: 'Simple' }, ...remotes] as r (r.id)}
         <button role="radio" aria-checked={chosen === r.id}
-                onclick={() => choose(r.id).catch((e) => show(errorText(e), true))}>{r.name}</button>
+                onclick={() => leave(() => { choose(r.id).catch((e) => show(errorText(e), true)); })}>{r.name}</button>
       {/each}
     </div>
   {/if}
 
   {#if remote}
+    <div class="choice mode" role="radiogroup" aria-label="What a click does">
+      <button role="radio" aria-checked={mode === 'use'} onclick={() => leave(() => (mode = 'use'))}>Use</button>
+      <button role="radio" aria-checked={mode === 'customize'} onclick={() => (mode = 'customize')}>Customize</button>
+    </div>
     {#key remote.id}
-      <PictureRemote {remote} svg={drawings[remote.id]} {info} {busy} {start} {send} {run} />
+      {#if mode === 'use'}
+        <PictureRemote {remote} svg={drawings[remote.id]} {info} {busy} {start} {send} {run} />
+      {:else}
+        <CustomizeRemote {remote} svg={drawings[remote.id]} {info} {refresh} />
+      {/if}
     {/key}
   {:else}
     <ActivityChips {info} activities={info.activities} {busy} {start} />
@@ -111,6 +121,7 @@
 <style>
   .hint { color: var(--muted); text-align: center; }
   .choice { display: flex; gap: 4px; margin-bottom: 16px; padding: 4px; border-radius: 12px; background: var(--panel); }
+  .mode { width: min(100%, 260px); margin-inline: auto; }
   .choice button { flex: 1; padding: 6px 4px; min-height: 40px; border-radius: 9px; font-size: 14px; color: var(--muted); background: transparent; }
   .choice button[aria-checked='true'] { background: var(--key-active); color: var(--text); }
 </style>

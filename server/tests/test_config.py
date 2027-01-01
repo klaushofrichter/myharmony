@@ -4,7 +4,7 @@ import pytest
 import yaml
 from conftest import FIX
 
-from myharmony.config.model import Config, ConfigError, missing_codes
+from myharmony.config.model import Config, ConfigError, ir_codes, missing_codes
 from myharmony.config.store import (
     dump_config_yaml,
     load_config,
@@ -179,3 +179,14 @@ def test_an_older_setup_stays_as_it_is():
 def test_problems_of_screens_and_remotes(basic_raw, change, problem):
     with pytest.raises(ConfigError, match=problem):
         validate_raw(change(basic_raw))
+
+
+def test_ir_codes_are_those_that_go_out_as_infrared(basic_raw):
+    code = {"protocol": "nec", "address": 4, "command": 8}
+    dev = basic_raw["devices"]["avr"]
+    dev["drivers"] = ["esp_ir", "fake"]
+    dev["commands"] |= {"Mute": {"esp_ir": code}, "VolumeUp": {"esp_ir": {}, "fake": {}}}
+    assert ir_codes(Config.model_validate(basic_raw).devices["avr"]) == {"Mute": code}
+    dev["drivers"] = ["fake", "esp_ir"]
+    dev["commands"]["Mute"]["fake"] = {}
+    assert ir_codes(Config.model_validate(basic_raw).devices["avr"]) == {}

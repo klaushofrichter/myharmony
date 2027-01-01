@@ -79,12 +79,22 @@ class Device(_Model):
     commands: dict[str, dict[str, Any]] = {}
 
 
-def missing_codes(dev: Device) -> list[str]:
-    """Commands that would go out as IR but have no code yet."""
+def _by_infrared(dev: Device) -> dict[str, dict[str, Any]]:
+    """Commands that go out as IR, with their codes ({} = none yet)."""
     def preferred(mapping: dict[str, Any]) -> str | None:
         return next((d for d in dev.drivers if d in mapping), None)
-    return [cmd for cmd, mapping in dev.commands.items()
-            if preferred(mapping) == IR_DRIVER and not mapping[IR_DRIVER]]
+    return {cmd: mapping[IR_DRIVER] for cmd, mapping in dev.commands.items()
+            if preferred(mapping) == IR_DRIVER}
+
+
+def missing_codes(dev: Device) -> list[str]:
+    """Commands that would go out as IR but have no code yet."""
+    return [cmd for cmd, code in _by_infrared(dev).items() if not code]
+
+
+def ir_codes(dev: Device) -> dict[str, dict[str, Any]]:
+    """Commands that go out as IR and have a code: what a remote with only IR can send."""
+    return {cmd: code for cmd, code in _by_infrared(dev).items() if code}
 
 
 class DeviceTarget(_Model):

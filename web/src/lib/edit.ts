@@ -1,0 +1,50 @@
+// Steps of buttons and screen entries, as the server stores them (config/model.py).
+
+export type Step =
+  | { kind: 'command'; device: string; command: string; repeat?: number }
+  | { kind: 'delay'; delay_ms: number }
+  | { kind: 'wait_for'; device: string; state: string; equals: string; [more: string]: unknown };
+
+/** The parts of /api/devices that an editor needs. */
+export interface DeviceInfo { id: string; name: string; commands: string[]; ir_commands: string[] }
+
+/** What a button does and why, from /api/activities/<id>/buttons. */
+export interface Origin {
+  source: 'own' | 'role' | 'global' | 'none';
+  role: string | null;
+  steps: Step[];
+  target: string | null;
+  default: Step[];
+  does: string | null;
+}
+
+export interface ActivityData {
+  name: string;
+  short_name: string | null;
+  buttons: Record<string, Step[]>;
+  screen: { label: string; steps: Step[] }[];
+}
+
+/** An activity's own buttons with one changed; null removes it, so the default applies. */
+export function withButton(own: Record<string, Step[]>, name: string, steps: Step[] | null): Record<string, Step[]> {
+  const { [name]: _, ...others } = own;
+  return steps === null ? others : { ...own, [name]: steps };
+}
+
+/** True when a remote that only has infrared cannot do all of it, and so gets none of it. */
+export function appOnly(steps: Step[], devices: DeviceInfo[]): boolean {
+  return steps.some((s) => s.kind === 'wait_for' || (s.kind === 'command'
+    && !devices.find((d) => d.id === s.device)?.ir_commands.includes(s.command)));
+}
+
+export function complete(steps: Step[]): boolean {
+  return steps.every((s) => s.kind === 'command' ? s.command !== ''
+    : s.kind === 'delay' ? Number.isInteger(s.delay_ms) && s.delay_ms >= 0 : true);
+}
+
+export function inWords(steps: Step[], devices: DeviceInfo[]): string {
+  const name = (id: string) => devices.find((d) => d.id === id)?.name ?? id;
+  return steps.map((s) => s.kind === 'command' ? `${name(s.device)} – ${s.command}${(s.repeat ?? 1) > 1 ? ` ×${s.repeat}` : ''}`
+    : s.kind === 'delay' ? `wait ${s.delay_ms / 1000} s`
+    : `wait until ${name(s.device)} ${s.state} = ${s.equals}`).join(', ') || 'nothing';
+}

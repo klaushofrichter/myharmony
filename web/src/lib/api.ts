@@ -63,6 +63,12 @@ export const putText = (path: string, text: string, revision?: string | null) =>
   request<{ revision?: string } | undefined>('PUT', path, text, {
     'content-type': 'text/yaml', ...(revision ? { 'if-match': revision } : {}) });
 
+/** A change to the setup that is refused (409) if it is no longer at `revision`. */
+export const write = (method: 'PUT' | 'PATCH' | 'DELETE', path: string, revision: string, body?: unknown) =>
+  request<{ revision: string; summary: string; notes: string[] }>(
+    method, path, body === undefined ? undefined : JSON.stringify(body),
+    { 'content-type': 'application/json', 'if-match': revision });
+
 /** True when the secret was right (the server sets the login cookie). */
 export async function login(secret: string): Promise<boolean> {
   try {
