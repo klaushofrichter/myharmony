@@ -17,6 +17,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from myharmony.archive import Archive, ArchiveError
 from myharmony.ids import slug
 
 INSTRUCTIONS = """\
@@ -59,15 +60,18 @@ Infrared codes (describe_setup shows each device's missing_codes and the ir_devi
 - Learn one command per call. If same_as names another command, the remote probably has
   one button for both (often power): say so, and prefer separate on and off codes from a
   code file, or set the device's power to a toggle with save_device.
-- To fill many codes at once, get a Flipper .ir file for the model (for example from the
-  public Flipper-IRDB collection on GitHub), save it on this computer and pass its path
-  to import_codes: first without mapping to see the names, then with one. Codes from a
-  collection are unproven: offer to try them with test_command.
+- To fill many codes at once, look the model up with find_models (a public archive of
+  Logitech's own database) and pass manufacturer and model to import_codes: first without
+  mapping to see the names, then with one. If the model is not there, get a Flipper .ir
+  file for it (for example from the public Flipper-IRDB collection on GitHub), save it on
+  this computer and pass its path instead. Such codes are unproven: offer to try them with
+  test_command.
 - You never see or write codes yourself, only their format's name.
 """
 
 MAX_CODE_FILE = 1_000_000
 READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+LOOKUP = ToolAnnotations(read_only_hint=True, open_world_hint=True)
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
 DELETE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 DEVICES = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True)
@@ -124,11 +128,23 @@ def _json(r: httpx.Response) -> Any:
         return r.text
 
 
+def _code_file(path: str) -> str:
+    try:
+        with Path(path).expanduser().open(encoding="utf-8", errors="replace") as f:
+            text = f.read(MAX_CODE_FILE + 1)
+    except OSError as e:
+        raise ToolError(f"cannot read {path}: {e.strerror}") from None
+    if len(text) > MAX_CODE_FILE:
+        raise ToolError(f"{path} is too large for a code file")
+    return text
+
+
 def _dry(dry_run: bool) -> dict | None:
     return {"dry_run": "true"} if dry_run else None
 
 
-def build_server(api: Api) -> MCPServer:
+def build_server(api: Api, archive: Archive | None = None) -> MCPServer:
+    archive = archive or Archive()
     server = MCPServer("myharmony", instructions=INSTRUCTIONS)
 
     @server.tool(annotations=READ)
@@ -267,20 +283,35 @@ def build_server(api: Api) -> MCPServer:
         return await api.call("POST", f"/api/devices/{device}/learn", write=True,
                               json={"command": command, "replace": replace})
 
-    @server.tool(annotations=WRITE)
-    async def import_codes(device: str, path: str, mapping: dict[str, str] | None = None,
-                           replace: bool = False) -> dict[str, Any]:
-        """Take IR codes from a Flipper .ir file on this computer. Without mapping: lists
-        the names in the file and changes nothing. mapping: {command: name in the file};
-        new commands are created. replace: overwrite existing codes. Sends nothing."""
+    async def looked_up(search: Any) -> Any:
         try:
-            with Path(path).expanduser().open(encoding="utf-8", errors="replace") as f:
-                text = f.read(MAX_CODE_FILE + 1)
-        except OSError as e:
-            raise ToolError(f"cannot read {path}: {e.strerror}") from None
-        if len(text) > MAX_CODE_FILE:
-            raise ToolError(f"{path} is too large for a code file")
-        body: dict[str, Any] = {"file": text, "replace": replace}
+            return await search
+        except ArchiveError as e:
+            raise ToolError(str(e)) from None
+
+    @server.tool(annotations=LOOKUP)
+    async def find_models(manufacturer: str, text: str) -> dict[str, Any]:
+        """Models of a brand in the public code archive whose name contains `text`, best match
+        first. Reads public files on the internet; sends nothing to any device."""
+        return {"models": await looked_up(archive.models(manufacturer, text))}
+
+    @server.tool(annotations=WRITE)
+    async def import_codes(device: str, path: str | None = None,
+                           manufacturer: str | None = None, model: str | None = None,
+                           mapping: dict[str, str] | None = None,
+                           replace: bool = False) -> dict[str, Any]:
+        """Take IR codes for a device, from the public archive (manufacturer and model, as
+        find_models shows them) or from a Flipper .ir file on this computer (path). Without
+        mapping: lists the names and changes nothing. mapping: {command: name in the
+        source}; new commands are created. replace: overwrite existing codes. Sends
+        nothing."""
+        if path is not None and manufacturer is None and model is None:
+            source: dict[str, Any] = {"file": _code_file(path)}
+        elif path is None and manufacturer and model:
+            source = {"commands": await looked_up(archive.commands(manufacturer, model))}
+        else:
+            raise ToolError("give either path, or manufacturer and model")
+        body = source | {"replace": replace}
         if mapping is not None:
             body["mapping"] = mapping
         return await api.call("POST", f"/api/devices/{device}/codes", json=body,

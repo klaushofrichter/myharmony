@@ -48,7 +48,7 @@ async def test_tools_listed(server):
     assert names == {"describe_setup", "get_activity", "save_activity", "delete_activity",
                      "save_device", "set_global_button", "set_off_steps", "check", "history",
                      "undo", "restore", "start_activity", "press_button", "learn_command",
-                     "import_codes", "test_command"}
+                     "find_models", "import_codes", "test_command"}
     tools = {t.name: t for t in await server.list_tools()}
     assert tools["start_activity"].description.startswith("Controls real devices")
     assert tools["describe_setup"].annotations.read_only_hint is True
@@ -192,3 +192,27 @@ async def test_revision_comes_from_the_body_not_the_etag_header(app):
         await call(server, "describe_setup")
         result = await call(server, "save_activity", mode="update", id="watch_appletv", name="TV")
         assert result["saved"] is True
+
+
+async def test_codes_by_brand_and_model(app):
+    from test_archive import FILES, served
+    from test_ir_pronto import written
+
+    from myharmony.ir.codes import encode
+    record = {"Name": "Off"} | written(encode({"protocol": "nec", "address": 4, "command": 8}))
+    files = FILES | {"codesets/abc.json.gz": {"abcdef0123456789": [record]}}
+    async with http(app) as client:
+        claude = build_server(Api(client), served(files))
+        await call(claude, "describe_setup")
+        assert (await call(claude, "find_models", manufacturer="acme", text="tv-100"))["models"][0] \
+            == "TV-100"
+        source = {"device": "tv", "manufacturer": "Acme", "model": "TV-100"}
+        assert (await call(claude, "import_codes", **source))["names"] == ["Off"]
+        r = await call(claude, "import_codes", **source, mapping={"PowerOff": "Off"})
+        assert r["stored"] == ["PowerOff"]
+        assert "0156" not in json.dumps(r) and "address" not in json.dumps(r)
+        for bad in ({"path": "x.ir"} | source, {"device": "tv"}, {"device": "tv", "model": "x"}):
+            with pytest.raises(ToolError, match="give either"):
+                await call(claude, "import_codes", **bad)
+        with pytest.raises(ToolError, match="no brand"):
+            await call(claude, "find_models", manufacturer="qqqq", text="x")
