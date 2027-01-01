@@ -72,7 +72,9 @@ remote, which has no screen and cannot be loaded.
 - The PS5's menus follow the LG's arrow and OK codes over HDMI-CEC. The LG's Back does
   nothing there. Whether Exit works as "back", and whether the PS5 sleeps when the Denon
   turns off 5 s after the LG, is **being tested by the owner**.
-- The 550's screen shows four entries per page; about 9 characters of each fit.
+- The 550's screen shows four entries per page, two by two, each with a key beside it; about
+  9 characters of each fit. Two arrow keys below it turn the page. Power, Activities, Devices,
+  Help, Glow, Sound, Picture and Clear cannot be assigned (Afterglow offers no function for them).
 
 ## Remote descriptions
 
@@ -86,8 +88,8 @@ remote, which has no screen and cannot be loaded.
 | `schema` | `1` |
 | `id`, `name` | the folder's name; "Harmony 550" |
 | `buttons` | list of `{key, function, label}`; `key` is the id of a shape in the drawing |
-| `fixed` | keys that cannot be assigned, `{key, does}` with `does` one of `off`, `activities`, `none` and a `label` |
-| `screen` | `{rows, chars}`, or absent for a remote without a screen |
+| `fixed` | keys that cannot be assigned, `{key, does}` with `does` one of `off`, `activities`, `page-back`, `page-next`, `none` and a `label` |
+| `screen` | `{columns, rows, chars, keys}`, or absent for a remote without a screen. `keys` are the keys beside the entries, in reading order; the 550 has 2 columns and 2 rows |
 | `loader` | `{"kind": "afterglow", "profile": "harmony-550"}`, or absent |
 | `notes` | what a user should know, one or two sentences |
 
@@ -98,7 +100,8 @@ remote, which has no screen and cannot be loaded.
   one-line change, and the check says so; free names would let two remotes call one thing
   differently.
 - **Drawings are our own**: simple SVG shapes drawn from a photo the owner takes, without
-  logos. The photo is not committed. Every assignable or fixed key is an element with
+  logos. The photo is not committed. The 550's
+  drawing exists (`drawing.svg`, 2027-01-01). Every assignable or fixed key is an element with
   `id="key-<key>"`; the screen area is `id="screen"`. Only plain shapes, paths, groups and text are
   allowed: no scripts, links, styles, images or event attributes. The check enforces this, since
   the page inserts the SVG into itself.
@@ -280,8 +283,7 @@ Each part is useful alone and is its own pull request.
 4. Export and loading the 550.
 5. Guides. The check and `add-a-remote.md` come with part 2.
 
-Needed from the owner: a photo of the 550, straight from the front (part 2 starts with the Smart
-Control), and whether the LG's Exit works as "back" on the PS5 (part 1; if not, the PS5's Menu
+Needed from the owner: whether the LG's Exit works as "back" on the PS5 (part 1; if not, the PS5's Menu
 button stays without a function).
 
 ## Left to the builder
