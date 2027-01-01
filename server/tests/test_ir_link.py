@@ -100,7 +100,7 @@ async def test_no_answer_times_out_and_the_link_stays(board, link):
     board.silent = True
     with pytest.raises(LinkError) as e:
         await link.request("ir.stop")
-    assert e.value.code == "timeout"
+    assert e.value.code == "no_answer"
     board.silent = False
     await link.request("ir.stop")
 

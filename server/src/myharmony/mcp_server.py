@@ -47,10 +47,26 @@ How to work:
 - If a save says the setup changed meanwhile, call describe_setup again and re-plan.
 - Opening apps (e.g. Netflix on the Apple TV) is not possible yet; it needs the Apple TV
   network driver. Build the activity (devices, inputs, roles) and say so plainly.
-- start_activity and press_button control real devices. Use them only when the owner
-  asks to try something.
+- start_activity, press_button and test_command control real devices. Use them only when
+  the owner asks to try something.
+
+Infrared codes (describe_setup shows each device's missing_codes and the ir_device):
+- To learn a code, first tell the owner to point the old remote at the IR device from
+  about 10 cm and to press the button once as soon as you start; then call
+  learn_command, which listens for 15 seconds. The owner's equipment may react to the
+  press too. On "again" ask for another press and call it again; on "timeout" ask whether
+  they want to retry.
+- Learn one command per call. If same_as names another command, the remote probably has
+  one button for both (often power): say so, and prefer separate on and off codes from a
+  code file, or set the device's power to a toggle with save_device.
+- To fill many codes at once, get a Flipper .ir file for the model (for example from the
+  public Flipper-IRDB collection on GitHub), save it on this computer and pass its path
+  to import_codes: first without mapping to see the names, then with one. Codes from a
+  collection are unproven: offer to try them with test_command.
+- You never see or write codes yourself, only their format's name.
 """
 
+MAX_CODE_FILE = 1_000_000
 READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
 DELETE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
@@ -125,8 +141,10 @@ def build_server(api: Api) -> MCPServer:
         buttons = await api.call("GET", "/api/buttons")
         globals_ = await api.call("GET", "/api/global-buttons")
         remote = await api.call("GET", "/api/remote")
+        ir_device = await api.call("GET", "/api/ir")
         api.revision = devices["revision"]
         return {"simulate": remote["simulate"], "revision": devices["revision"],
+                "ir_device": ir_device,
                 "devices": devices["devices"], "activities": activities["activities"],
                 "current_activity": activities["current"],
                 "global_buttons": globals_["global_buttons"],
@@ -183,7 +201,8 @@ def build_server(api: Api) -> MCPServer:
                           dry_run: bool = False) -> dict[str, Any]:
         """Change a device: its name, inputs ({input_name: command}), power
         ({on?, off?, toggle?, warmup_ms?, always_on?}) or drivers. Commands themselves
-        (IR codes, network commands) can't be changed here."""
+        (IR codes, network commands) can't be changed here; see learn_command and
+        import_codes."""
         body = {k: v for k, v in (("name", name), ("inputs", inputs), ("power", power),
                                   ("drivers", drivers)) if v is not None}
         return await api.call("PATCH", f"/api/devices/{id}", json=body, write=True,
@@ -238,6 +257,40 @@ def build_server(api: Api) -> MCPServer:
         """Controls real devices (unless the server is in simulation mode): presses a
         remote button in the current activity. Only when the owner asks to try it."""
         return await api.call("POST", f"/api/buttons/{name}", json={"event": "press"})
+
+    @server.tool(annotations=WRITE)
+    async def learn_command(device: str, command: str, replace: bool = False) -> dict[str, Any]:
+        """Listen for 15 seconds for one button press on an old remote pointed at the IR
+        device, and store it as this command. Tell the owner to press before calling.
+        status: learned, again (press once more, call again) or timeout. replace: overwrite
+        an existing code. Sends nothing."""
+        return await api.call("POST", f"/api/devices/{device}/learn", write=True,
+                              json={"command": command, "replace": replace})
+
+    @server.tool(annotations=WRITE)
+    async def import_codes(device: str, path: str, mapping: dict[str, str] | None = None,
+                           replace: bool = False) -> dict[str, Any]:
+        """Take IR codes from a Flipper .ir file on this computer. Without mapping: lists
+        the names in the file and changes nothing. mapping: {command: name in the file};
+        new commands are created. replace: overwrite existing codes. Sends nothing."""
+        try:
+            with Path(path).expanduser().open(encoding="utf-8", errors="replace") as f:
+                text = f.read(MAX_CODE_FILE + 1)
+        except OSError as e:
+            raise ToolError(f"cannot read {path}: {e.strerror}") from None
+        if len(text) > MAX_CODE_FILE:
+            raise ToolError(f"{path} is too large for a code file")
+        body: dict[str, Any] = {"file": text, "replace": replace}
+        if mapping is not None:
+            body["mapping"] = mapping
+        return await api.call("POST", f"/api/devices/{device}/codes", json=body,
+                              write=mapping is not None)
+
+    @server.tool(annotations=DEVICES)
+    async def test_command(device: str, command: str) -> dict[str, Any]:
+        """Controls a real device (unless the server is in simulation mode): sends one
+        command once. Only when the owner asks to try it."""
+        return await api.call("POST", f"/api/devices/{device}/test", json={"command": command})
 
     return server
 

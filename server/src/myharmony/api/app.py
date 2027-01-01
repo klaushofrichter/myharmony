@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from myharmony.api.edit_routes import add_edit_routes, replace_with, write_params
+from myharmony.api.ir_routes import add_ir_routes
 from myharmony.buttons import BUTTONS
 from myharmony.config.edit import WriteResult
 from myharmony.config.history import History
@@ -221,6 +222,7 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
         return report
 
     add_edit_routes(app, service, auth)
+    add_ir_routes(app, service, ir_link, auth)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "DELETE"])
     async def api_not_found(rest: str):

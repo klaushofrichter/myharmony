@@ -21,7 +21,7 @@ No cloud, no Home Assistant required.
 |---|---|---|
 | `server/` | Python service: activity engine, device drivers, HTTP API | MIT |
 | `web/` | Web app: iPhone remote and setup (Svelte) | MIT |
-| `firmware/` | ESP32 firmware (IR, Bluetooth keyboard, remote radio) — later | GPL-2.0 |
+| `firmware/` | ESP32 firmware: infrared now; Bluetooth keyboard and remote radio later | MIT |
 | `deploy/` | Example Kubernetes manifests — later | MIT |
 | `docs/` | Design and plans | MIT |
 
@@ -72,6 +72,27 @@ lists warnings such as a missing power-on command, no warm-up time before input
 switching, or devices no activity uses. It uses the same planner as the server,
 so the output matches what the server will send.
 
+## Infrared
+
+An ESP32 board with an infrared LED and receiver sends the codes; `firmware/` has
+its software and how to set it up. Tell the server where it is:
+
+```bash
+export MYHARMONY_IR_URL=ws://<ir-device>/ws
+export MYHARMONY_IR_TOKEN_FILE=~/.config/myharmony/ir-token   # written by firmware/setup.sh
+```
+
+An imported Harmony setup has command names but no codes. With Claude there are two
+ways to fill them in, and both can be undone:
+
+- *"Learn the LG power button"*: point the old remote at the IR device and press the
+  button when Claude says so. Your equipment may react to the press as well.
+- *"Get the codes for my Denon from Flipper-IRDB"*: Claude fetches a public code file
+  and stores the commands you need. Try them before relying on them.
+
+An activity with a missing code sends nothing and says which one is missing. Only a
+missing "off" code of a device the activity doesn't use is skipped, with a warning.
+
 ## Configure by talking to Claude
 
 Instead of editing the setup, tell Claude Code what you want, for example
@@ -92,7 +113,7 @@ claude                                                  # in the repo; approve t
 ```
 
 Keep the secret file outside the repo. Changing the setup never sends anything
-to a device. Only `start_activity` and `press_button` do, and Claude Code asks
+to a device. Only `start_activity`, `press_button` and `test_command` do, and Claude Code asks
 before each use; don't allow them permanently unless the server runs in
 simulation mode. Opening apps such as Netflix isn't possible yet: that needs an
 Apple TV network driver.

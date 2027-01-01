@@ -50,8 +50,9 @@ class FakeBoard:
             self._learn.set_result({"frames": frames, "gaps": gaps})
 
     async def learning(self) -> None:
-        while self._learn is None or self._learn.done():
-            await asyncio.sleep(0.005)
+        async with asyncio.timeout(1):  # a server that never asks must not hang the test
+            while self._learn is None or self._learn.done():
+                await asyncio.sleep(0.005)
 
     def _end_hold(self, why: str) -> None:
         if self._hold is not None:

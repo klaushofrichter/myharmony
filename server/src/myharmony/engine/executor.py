@@ -100,6 +100,11 @@ class Executor:
         async with self._lock:
             return await self._press_locked(button)
 
+    async def send_command(self, device: str, command: str) -> RunResult:
+        """One command of one device, once: for trying it out. Changes no state."""
+        async with self._lock:
+            return await self._run([PlannedStep(step=CommandStep(device=device, command=command))])
+
     async def button_down(self, button: str) -> RunResult:
         async with self._lock:
             await self._stop_hold_locked(button)  # a repeated "down" restarts the hold

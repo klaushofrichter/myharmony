@@ -21,7 +21,7 @@ PROTOCOL = 1
 
 
 class LinkError(RuntimeError):
-    """code: offline, timeout, or the device's own (invalid, busy, timeout, ...)."""
+    """code: offline, no_answer, or the device's own (invalid, busy, timeout, ...)."""
 
     def __init__(self, code: str, message: str):
         super().__init__(message)
@@ -68,7 +68,7 @@ class IrLink:
                 await ws.send(json.dumps({"id": number, "type": type, **fields}))
                 reply = await answer
         except TimeoutError:
-            raise LinkError("timeout", "the IR device did not answer") from None
+            raise LinkError("no_answer", "the IR device did not answer") from None
         except ConnectionClosed:
             raise LinkError("offline", "the connection to the IR device was lost") from None
         finally:
