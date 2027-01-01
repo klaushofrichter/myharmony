@@ -1,6 +1,7 @@
 <script lang="ts">
   // Which activities a remote has, and in which order.
   import { write, type RemoteDescription } from '../lib/api';
+  import { movedUp } from '../lib/edit';
   import { guard } from '../lib/shared.svelte';
   import EditorFrame from './EditorFrame.svelte';
 
@@ -19,12 +20,6 @@
   const others = $derived(activities.filter((a) => !chosen.includes(a.id)));
   const nameOf = (id: string) => activities.find((a) => a.id === id)?.name ?? id;
 
-  function up(i: number) {
-    const next = [...chosen];
-    [next[i - 1], next[i]] = [next[i], next[i - 1]];
-    chosen = next;
-  }
-
   async function save(list: string[] | null) {
     await write('PATCH', `/api/remotes/${remote.id}`, revision, { activities: list });
     await onsaved();
@@ -36,7 +31,7 @@
     {#each chosen as id, i (id)}
       <li>{nameOf(id)}
         <span>
-          {#if i > 0}<button aria-label="Move {nameOf(id)} up" onclick={() => up(i)}>↑</button>{/if}
+          {#if i > 0}<button aria-label="Move {nameOf(id)} up" onclick={() => (chosen = movedUp(chosen, i))}>↑</button>{/if}
           <button aria-label="Remove {nameOf(id)}" onclick={() => (chosen = chosen.filter((x) => x !== id))}>×</button>
         </span>
       </li>

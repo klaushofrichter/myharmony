@@ -13,7 +13,6 @@ from myharmony.engine.state import DeviceState
 class PlannedStep(BaseModel):
     step: Step
     effect: dict[str, Any] = {}
-    effect_device: str | None = None
     optional: bool = False  # skipped with a warning when it can't be sent
 
 
@@ -41,7 +40,7 @@ def _assumed_power(always_on: bool, cur: DeviceState) -> str:
 
 def _cmd(dev_id: str, command: str, optional: bool = False, **effect) -> PlannedStep:
     return PlannedStep(step=CommandStep(device=dev_id, command=command),
-                       effect=effect, effect_device=dev_id, optional=optional)
+                       effect=effect, optional=optional)
 
 
 def _build(config: Config, states: dict[str, DeviceState], target: str | None,
@@ -114,8 +113,12 @@ def assumed_states(config: Config, target: str | None) -> dict[str, dict[str, An
             for dev_id, (power, inp) in _wanted(config, target).items() if power != "keep"}
 
 
-def command_effect(dev: Device, cur: DeviceState, command: str) -> dict[str, Any]:
-    """What a command changes that the planner relies on, when a button or a step sends it."""
+def effect_of(planned: PlannedStep, dev: Device, cur: DeviceState) -> dict[str, Any]:
+    """What sending a command once changes: as planned, or, for a button or a step that someone
+    set up, what the command is known for."""
+    if planned.effect:
+        return planned.effect
+    command = planned.step.command
     if command == dev.power.on:
         return {"power": "on"}
     if command == dev.power.off or (command == dev.power.toggle and cur.power == "on"):

@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from myharmony.buttons import BUTTONS, ROLE_BUTTONS
 from myharmony.config.edit import WriteResult, device_uses, devices_used
 from myharmony.config.model import Activity, Config, Device, ir_codes, missing_codes
-from myharmony.config.service import Change, ConfigService, EditError
+from myharmony.config.service import Change, ConfigService, EditError, invalid
 from myharmony.config.store import dump_config_yaml
 from myharmony.ids import ID_PATTERN
 from myharmony.simulate import check_data
@@ -39,23 +39,28 @@ def replace_with(config: Config):
     return change
 
 
+def tagged(service: ConfigService, body: dict) -> JSONResponse:
+    """An answer about the setup, with the revision that a later write names in If-Match."""
+    rev = service.revision
+    return JSONResponse({**body, "revision": rev}, headers={"ETag": rev})
+
+
 async def json_body(request: Request) -> Any:
     try:
         return json.loads(await request.body())
     except ValueError:
-        raise EditError(422, "the body is not valid JSON", ["the body is not valid JSON"]) from None
+        raise invalid("the body is not valid JSON") from None
 
 
 def mapping(body: Any) -> dict:
     if not isinstance(body, dict):
-        raise EditError(422, "the body must be a JSON object", ["the body must be a JSON object"])
+        raise invalid("the body must be a JSON object")
     return body
 
 
 def check_id(kind: str, item_id: str) -> None:
     if not ID_PATTERN.match(item_id):
-        msg = f"invalid id '{item_id}': use lowercase letters, digits and _ only"
-        raise EditError(422, msg, [msg])
+        raise invalid(f"invalid id '{item_id}': use lowercase letters, digits and _ only")
 
 
 def put_item(section: str, kind: str, item_id: str, body: dict, create_only: bool) -> Change:
@@ -74,8 +79,7 @@ def patch_item(section: str, kind: str, model: type[BaseModel], item_id: str, bo
     instead, and a key set to null is removed."""
     unknown = [k for k in body if k not in model.model_fields]
     if unknown:
-        msgs = [f"unknown field '{k}'" for k in unknown]
-        raise EditError(422, "\n".join(msgs), msgs)
+        raise invalid(*(f"unknown field '{k}'" for k in unknown))
 
     def change(raw: dict) -> None:
         item = raw.get(section, {}).get(item_id)
@@ -93,10 +97,6 @@ def patch_item(section: str, kind: str, model: type[BaseModel], item_id: str, bo
 def add_edit_routes(app: FastAPI, service: ConfigService, auth: list) -> None:
     history = service.history
 
-    def tagged(body: dict) -> JSONResponse:
-        rev = service.revision
-        return JSONResponse({**body, "revision": rev}, headers={"ETag": rev})
-
     # ---- activities ----------------------------------------------------------
 
     @app.get("/api/activities/{act_id}", dependencies=auth)
@@ -104,9 +104,9 @@ def add_edit_routes(app: FastAPI, service: ConfigService, auth: list) -> None:
         cfg = service.config
         if act_id not in cfg.activities:
             raise HTTPException(status_code=404, detail=f"unknown activity '{act_id}'")
-        return tagged({"id": act_id,
-                       "activity": cfg.activities[act_id].model_dump(mode="json"),
-                       "check": check_data(cfg, only=act_id)["activities"][0]})
+        return tagged(service, {
+            "id": act_id, "activity": cfg.activities[act_id].model_dump(mode="json"),
+            "check": check_data(cfg, only=act_id)["activities"][0]})
 
     @app.put("/api/activities/{act_id}", dependencies=auth)
     async def put_activity(act_id: str, request: Request) -> WriteResult:
@@ -153,15 +153,16 @@ def add_edit_routes(app: FastAPI, service: ConfigService, auth: list) -> None:
     @app.get("/api/devices", dependencies=auth)
     async def list_devices():
         cfg = service.config
-        return tagged({"devices": [describe(cfg, d) for d in cfg.devices]})
+        return tagged(service, {"devices": [describe(cfg, d) for d in cfg.devices]})
 
     @app.get("/api/devices/{dev_id}", dependencies=auth)
     async def get_device(dev_id: str):
         cfg = service.config
         if dev_id not in cfg.devices:
             raise HTTPException(status_code=404, detail=f"unknown device '{dev_id}'")
-        return tagged({**describe(cfg, dev_id),
-                       "command_mappings": cfg.devices[dev_id].model_dump(mode="json")["commands"]})
+        return tagged(service, {
+            **describe(cfg, dev_id),
+            "command_mappings": cfg.devices[dev_id].model_dump(mode="json")["commands"]})
 
     @app.put("/api/devices/{dev_id}", dependencies=auth)
     async def put_device(dev_id: str, request: Request) -> WriteResult:
@@ -185,7 +186,7 @@ def add_edit_routes(app: FastAPI, service: ConfigService, auth: list) -> None:
                 raise EditError(404, f"unknown device '{dev_id}'")
             uses = [f"device '{dev_id}' is used by {u}" for u in device_uses(service.config, dev_id)]
             if uses:
-                raise EditError(422, "\n".join(uses), uses)
+                raise invalid(*uses)
             del raw["devices"][dev_id]
         return await service.write(change, **write_params(request))
 
@@ -193,15 +194,14 @@ def add_edit_routes(app: FastAPI, service: ConfigService, auth: list) -> None:
 
     @app.get("/api/global-buttons", dependencies=auth)
     async def list_global_buttons():
-        return tagged({"global_buttons": dict(service.config.global_buttons)})
+        return tagged(service, {"global_buttons": dict(service.config.global_buttons)})
 
     @app.put("/api/global-buttons/{button}", dependencies=auth)
     async def put_global_button(button: str, request: Request) -> WriteResult:
         body = mapping(await json_body(request))
         target = body.get("target")
         if set(body) != {"target"} or not isinstance(target, str):
-            msg = 'the body must be {"target": "<activity id or off>"}'
-            raise EditError(422, msg, [msg])
+            raise invalid('the body must be {"target": "<activity id or off>"}')
 
         def change(raw: dict) -> None:
             raw.setdefault("global_buttons", {})[button] = target
@@ -219,8 +219,7 @@ def add_edit_routes(app: FastAPI, service: ConfigService, auth: list) -> None:
     async def put_off_steps(request: Request) -> WriteResult:
         steps = await json_body(request)
         if not isinstance(steps, list):
-            raise EditError(422, "the body must be a list of steps",
-                            ["the body must be a list of steps"])
+            raise invalid("the body must be a list of steps")
 
         def change(raw: dict) -> None:
             raw["off_steps"] = steps
@@ -234,14 +233,14 @@ def add_edit_routes(app: FastAPI, service: ConfigService, auth: list) -> None:
 
     @app.get("/api/history", dependencies=auth)
     async def list_history():
-        entries = history.entries() if history else []
+        entries = history.entries()
         newest = entries[-1].seq if entries else None
         return {"entries": [{**e.model_dump(), "current": e.seq == newest}
                             for e in reversed(entries)]}
 
     @app.post("/api/history/undo", dependencies=auth)
     async def undo(request: Request) -> WriteResult:
-        found = history.undo_target() if history else None
+        found = history.undo_target()
         if found is None:
             raise EditError(409, "nothing to undo")
         target, previous = found
@@ -264,8 +263,6 @@ def add_edit_routes(app: FastAPI, service: ConfigService, auth: list) -> None:
 
     def _load(seq: int) -> Config:
         try:
-            if history is None:
-                raise KeyError(seq)
             return history.load(seq)
         except KeyError:
             raise HTTPException(status_code=404, detail=f"no saved version {seq}") from None

@@ -379,6 +379,19 @@ def bridge_command() -> list[str]:
     return [sys.executable, os.environ.get("MYHARMONY_BRIDGE", str(BRIDGE))]
 
 
+def server_access(program: str) -> tuple[str, str]:
+    """(address, secret) of the server from the environment, or the end of the program."""
+    url, secret_file = (os.environ.get(k) for k in ("MYHARMONY_URL", "MYHARMONY_SECRET_FILE"))
+    if not url or not secret_file:
+        print(f"{program}: set MYHARMONY_URL and MYHARMONY_SECRET_FILE", file=sys.stderr)
+        sys.exit(2)
+    try:
+        return url, Path(secret_file).expanduser().read_text().strip()
+    except OSError as e:
+        print(f"{program}: cannot read MYHARMONY_SECRET_FILE: {e.strerror}", file=sys.stderr)
+        sys.exit(2)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="load-remote", description="Load the myharmony setup onto a remote connected by USB.")
@@ -390,14 +403,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.dry_run and args.restore:
         parser.error("--dry-run and --restore do not go together")
-    url, secret_file = (os.environ.get(k) for k in ("MYHARMONY_URL", "MYHARMONY_SECRET_FILE"))
-    if not url or not secret_file:
-        parser.exit(2, "load-remote: set MYHARMONY_URL and MYHARMONY_SECRET_FILE\n")
-    try:
-        secret = Path(secret_file).expanduser().read_text().strip()
-    except OSError as e:
-        parser.exit(2, f"load-remote: cannot read MYHARMONY_SECRET_FILE: {e.strerror}\n")
-
+    url, secret = server_access("load-remote")
     say = partial(print, flush=True)  # in order with the bridge's progress
 
     async def run() -> bool:

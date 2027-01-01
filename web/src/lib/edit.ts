@@ -31,6 +31,13 @@ export function withButton(own: Record<string, Step[]>, name: string, steps: Ste
   return steps === null ? others : { ...own, [name]: steps };
 }
 
+/** The list with entry i one place earlier. */
+export function movedUp<T>(list: T[], i: number): T[] {
+  const next = [...list];
+  [next[i - 1], next[i]] = [next[i], next[i - 1]];
+  return next;
+}
+
 /** True when a remote that only has infrared cannot do all of it, and so gets none of it. */
 export function appOnly(steps: Step[], devices: DeviceInfo[]): boolean {
   return steps.some((s) => s.kind === 'wait_for' || (s.kind === 'command'

@@ -75,7 +75,8 @@ async def test_release_after_the_link_dropped(rig):
     assert (await ex.press("Mute")).ok
 
 
-async def test_no_answer_names_the_command(rig):
+async def test_no_answer_names_the_command(rig, monkeypatch):
+    monkeypatch.setattr("myharmony.drivers.esp_ir.ANSWER_S", 0.1)
     board, _link, ex = rig
     board.silent = True
     r = await ex.press("Mute")

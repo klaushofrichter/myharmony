@@ -50,8 +50,7 @@ def yaml_diff(before: Config, after: Config) -> str:
 def devices_used(activity: Activity) -> set[str]:
     """Every device an activity mentions: targets, roles and steps."""
     used = set(activity.devices) | set(activity.roles.values())
-    for steps in (activity.on_start, *activity.buttons.values(),
-                  *(entry.steps for entry in activity.screen)):
+    for _, steps in activity.step_lists():
         used |= {s.device for s in steps if not isinstance(s, DelayStep)}
     return used
 
@@ -103,10 +102,7 @@ def device_uses(config: Config, dev_id: str) -> list[str]:
         if dev_id in act.devices:
             uses.append(f"{where} devices")
         uses += [f"{where} role {r}" for r, d in act.roles.items() if d == dev_id]
-        if in_steps(act.on_start):
-            uses.append(f"{where} on_start")
-        uses += [f"{where} button '{b}'" for b, steps in act.buttons.items() if in_steps(steps)]
-        uses += [f"{where} screen '{e.label}'" for e in act.screen if in_steps(e.steps)]
+        uses += [f"{where} {place}" for place, steps in act.step_lists() if in_steps(steps)]
     if in_steps(config.off_steps):
         uses.append("off_steps")
     return uses

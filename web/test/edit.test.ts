@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appOnly, complete, withButton, type Step } from '../src/lib/edit';
+import { appOnly, complete, withButton, type Step, movedUp } from '../src/lib/edit';
 
 const mute: Step = { kind: 'command', device: 'avr', command: 'Mute' };
 const wait: Step = { kind: 'delay', delay_ms: 500 };
@@ -35,4 +35,10 @@ it('complete: every step names a command, and waits are sensible', () => {
   expect(complete([{ kind: 'delay', delay_ms: -1 }])).toBe(false);
   expect(complete([{ kind: 'delay', delay_ms: 60000 }])).toBe(true);
   expect(complete([{ kind: 'delay', delay_ms: 60001 }])).toBe(false);
+});
+
+it('moving an entry up leaves the original list alone', () => {
+  const list = ['a', 'b', 'c'];
+  expect(movedUp(list, 2)).toEqual(['a', 'c', 'b']);
+  expect(list).toEqual(['a', 'b', 'c']);
 });

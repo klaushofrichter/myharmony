@@ -201,23 +201,23 @@ async def test_native_hold_stopped_before_switch_commands():
 
 
 async def test_reload_dropping_current_activity_resets_it():
-    cfg, _, state, ex = make()
+    cfg, _, _state, ex = make()
     await ex.start_activity("watch_appletv")
     new = cfg.model_copy(deep=True)
     del new.activities["watch_appletv"]
     new.global_buttons.pop("ActivityTV")
     await ex.reload(new)
-    assert state.current_activity is None
+    assert ex.current is None
     assert (await ex.fix()).ok
 
 
 async def test_reload_waits_for_running_switch():
-    cfg, _, state, ex = make(delay_ms=50)
+    cfg, _, _state, ex = make(delay_ms=50)
     new = cfg.model_copy(deep=True)
     del new.activities["watch_appletv"]
     new.global_buttons.pop("ActivityTV")
     r, _ = await asyncio.gather(ex.start_activity("watch_appletv"), ex.reload(new))
-    assert r.ok and state.current_activity is None
+    assert r.ok and ex.current is None
 
 
 # ---- missing codes -------------------------------------------------------------
@@ -447,3 +447,11 @@ async def test_native_holds_are_in_the_log():
     drv.hold_start = broken
     assert not (await ex.button_down("VolumeUp")).ok
     assert (ex.history[-1].ok, ex.history[-1].error) == (False, "the IR device is offline")
+
+
+async def test_an_activity_that_vanished_while_the_server_was_off():
+    _cfg, _drv, state, ex = make()
+    state.current_activity = "gone"
+    assert ex.current is None
+    assert (await ex.fix()).ok
+    assert (await ex.press("VolumeUp")).sent == []

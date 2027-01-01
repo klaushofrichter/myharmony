@@ -1,7 +1,7 @@
 <script lang="ts">
   // What one key does: in the chosen activity, or the same in every activity.
   import { write } from '../lib/api';
-  import { appOnly, complete, inWords, withButton, type DeviceInfo, type Origin, type Step } from '../lib/edit';
+  import { complete, inWords, withButton, type DeviceInfo, type Origin, type Step } from '../lib/edit';
   import { guard } from '../lib/shared.svelte';
   import EditorFrame from './EditorFrame.svelte';
   import StepsEditor from './StepsEditor.svelte';
@@ -15,7 +15,7 @@
     devices: DeviceInfo[];
     activities: { id: string; name: string }[];
     revision: string;
-    infraredOnly: string | null; // the name of a remote that is loaded, and has only infrared
+    infraredOnly: string | null;
     onsaved: () => Promise<void>;
     reload: () => Promise<void>;
   } = $props();
@@ -57,10 +57,7 @@
              {reload}>
   <p>{origin.does || 'Does nothing'} {#if why}<span class="muted">({why})</span>{/if}</p>
   {#if !target}
-    <StepsEditor {steps} {devices} onchange={(next) => (steps = next)} />
-    {#if infraredOnly && complete(steps) && appOnly(steps, devices)}
-      <p class="muted">Only in this app: the {infraredOnly} cannot send all of it.</p>
-    {/if}
+    <StepsEditor {steps} {devices} {infraredOnly} onchange={(next) => (steps = next)} />
   {/if}
   <label class="every">In every activity
     <select bind:value={target}>

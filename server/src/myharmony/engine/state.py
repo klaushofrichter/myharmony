@@ -31,8 +31,7 @@ class Loaded(BaseModel):
 class StateStore:
     def __init__(self, path: Path | None):
         self.path = Path(path) if path is not None else None
-        self.current_activity: str | None = None
-        self.orphaned = False  # the activity that ran was deleted and never turned off
+        self.current_activity: str | None = None  # may be deleted by now: see Executor.current
         self._devices: dict[str, DeviceState] = {}
         self.loaded: dict[str, Loaded] = {}  # by remote id
 
@@ -51,7 +50,6 @@ class StateStore:
             return
         data = {
             "current_activity": self.current_activity,
-            "orphaned": self.orphaned,
             "devices": {k: v.model_dump() for k, v in self._devices.items()},
             "loaded": {k: v.model_dump() for k, v in self.loaded.items()},
         }
@@ -63,7 +61,6 @@ class StateStore:
         try:
             data = json.loads(Path(path).read_text())
             store.current_activity = data.get("current_activity")
-            store.orphaned = bool(data.get("orphaned"))
             store._devices = {
                 k: DeviceState.model_validate(v) for k, v in data.get("devices", {}).items()
             }
@@ -74,8 +71,5 @@ class StateStore:
             pass
         except Exception as e:  # noqa: BLE001 - corrupt file: start empty, never refuse to run
             log.warning("ignoring unreadable state file %s: %s", path, e)
-            store.current_activity = None
-            store.orphaned = False
-            store._devices = {}
-            store.loaded = {}
+            return cls(path)
         return store

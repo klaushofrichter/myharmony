@@ -21,7 +21,7 @@ from myharmony.drivers.base import Driver, DriverError, DriverRegistry, MissingC
 from myharmony.engine.planner import (
     PlannedStep,
     assumed_states,
-    command_effect,
+    effect_of,
     plan_fix,
     plan_switch,
     toggle_only,
@@ -91,16 +91,18 @@ class Executor:
         self.history: deque[SendRecord] = deque(maxlen=HISTORY_SIZE)
         self.sends = 0  # all of them, also those the history dropped
 
+    @property
+    def current(self) -> str | None:
+        """The running activity; None if everything is off, or it was deleted meanwhile."""
+        current = self.state.current_activity
+        return current if current in self.config.activities else None
+
     # ---- public API -------------------------------------------------------
 
     async def reload(self, config: Config) -> None:
         async with self._lock:
             await self._stop_all_holds_locked()
             self.config = config
-            if self.state.current_activity not in config.activities:
-                self.state.orphaned = self.state.current_activity is not None or self.state.orphaned
-                self.state.current_activity = None
-            self.state.save()
 
     async def start_activity(self, target: str | None) -> RunResult:
         async with self._lock:
@@ -113,14 +115,13 @@ class Executor:
             for device, state in assumed_states(self.config, activity).items():
                 self.state.set(device, source="assumed", **state)
             self.state.current_activity = activity
-            self.state.orphaned = False
             self.state.save()
             return RunResult(ok=True)
 
     async def fix(self) -> RunResult:
         async with self._lock:
             await self._stop_all_holds_locked()
-            result = await self._run(plan_fix(self.config, self.state.current_activity))
+            result = await self._run(plan_fix(self.config, self.current))
             self.state.save()
             return result
 
@@ -132,7 +133,7 @@ class Executor:
         """An entry on the remote's screen; ScreenChanged if it is not there any more."""
         async with self._lock:
             act = self.config.activities.get(activity)
-            if act is None or activity != self.state.current_activity \
+            if act is None or activity != self.current \
                     or not 0 <= index < len(act.screen) or act.screen[index].label != label:
                 raise ScreenChanged
             return await self._run([PlannedStep(step=s) for s in act.screen[index].steps])
@@ -146,7 +147,7 @@ class Executor:
         async with self._lock:
             # One at a time, like a real remote; a repeated "down" restarts the hold.
             await self._stop_all_holds_locked()
-            resolved = resolve_button(self.config, self.state.current_activity, button)
+            resolved = resolve_button(self.config, self.current, button)
             if not isinstance(resolved, list) or not repeats_while_held(button, resolved):
                 return await self._press_locked(button)
             step = resolved[0]
@@ -199,7 +200,7 @@ class Executor:
             await self._stop_hold_locked(button)
 
     async def _press_locked(self, button: str) -> RunResult:
-        resolved = resolve_button(self.config, self.state.current_activity, button)
+        resolved = resolve_button(self.config, self.current, button)
         if resolved is None:
             return RunResult(ok=True)
         if isinstance(resolved, str):
@@ -208,8 +209,8 @@ class Executor:
 
     async def _start_locked(self, target: str | None) -> RunResult:
         await self._stop_all_holds_locked()
-        # After the running activity was deleted, nothing runs, but it was never turned off.
-        same = target == self.state.current_activity and not self.state.orphaned
+        # Not self.current: a deleted activity was never turned off, so "off" is a change.
+        same = target == self.state.current_activity
         # A remote that was loaded switches devices by itself, so memory may be wrong.
         resend = bool(self.state.loaded)
         plan = plan_switch(self.config, self.state.all(), target, include_extras=not same,
@@ -220,7 +221,6 @@ class Executor:
                                 for name in toggle_only(self.config, target)]
         if result.ok:
             self.state.current_activity = target
-            self.state.orphaned = False
         self.state.save()
         return result
 
@@ -322,9 +322,8 @@ class Executor:
                     for _ in range(step.repeat):
                         await self._send(drv, step.device, action, step.command)
                         sent.append(f"{step.device}.{step.command}")
-                        self._remember(step.device, planned.effect
-                                       or command_effect(self.config.devices[step.device],
-                                                         self.state.get(step.device), step.command))
+                        self._remember(step.device, effect_of(
+                            planned, self.config.devices[step.device], self.state.get(step.device)))
         except (DriverError, _Abort) as e:
             return RunResult(ok=False, sent=sent, error=str(e), warnings=warnings)
         return RunResult(ok=True, sent=sent, warnings=warnings)
@@ -337,8 +336,8 @@ class Executor:
     async def _wait_for(self, step: WaitForStep) -> None:
         deadline = time.monotonic() + step.timeout_ms / 1000
         device = self.config.devices[step.device]
-        if self.registry.assumes_state(device):
-            return
+        if self.registry.simulated is not None:
+            return  # no real state to wait for, so it counts as reached
         drivers = self.registry.state_drivers(device)
         while True:
             for drv in drivers:

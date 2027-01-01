@@ -58,10 +58,4 @@ class DriverRegistry:
         raise DriverError(f"no driver for {device_id}.{command}")
 
     def state_drivers(self, device: Device) -> list[Driver]:
-        if self.simulated is not None:
-            return []
         return [d for n in device.drivers if (d := self._drivers.get(n)) is not None]
-
-    def assumes_state(self, device: Device) -> bool:
-        """Simulation mode: no real state to wait for, so waits count as reached."""
-        return self.simulated is not None

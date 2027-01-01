@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import sys
 import time
+from dataclasses import asdict
 
 import serial
 from myharmony.ir.codes import decode, encode
@@ -73,8 +74,7 @@ def check(name: str, ok: bool, detail: object = "") -> None:
 
 
 def signal(action: dict) -> dict:
-    s = encode(action)
-    return {"carrier": s.carrier, "intro": s.intro, "repeat": s.repeat}
+    return asdict(encode(action))
 
 
 def heard(board: Board, number: int) -> dict | None:
@@ -154,8 +154,8 @@ def main() -> int:
         b.port.reset_input_buffer()
         b.ask("ir.stop")
     names = [b.ask("hello")["board"] for b in boards]
-    for (a, b), title in (((0, 1), "{} to {}"), ((1, 0), "{} to {}")):
-        print(title.format(names[a], names[b]), flush=True)
+    for a, b in ((0, 1), (1, 0)):
+        print(f"{names[a]} to {names[b]}", flush=True)
         formats(boards[a], boards[b])
     print(f"holds on {names[0]}", flush=True)
     holds(*boards)

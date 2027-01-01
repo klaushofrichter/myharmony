@@ -13,14 +13,14 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
-from myharmony.api.edit_routes import add_edit_routes, replace_with, write_params
+from myharmony.api.edit_routes import add_edit_routes, replace_with, tagged, write_params
 from myharmony.api.ir_routes import add_ir_routes
 from myharmony.api.remote_routes import add_remote_routes
 from myharmony.buttons import BUTTONS
 from myharmony.config.edit import WriteResult
 from myharmony.config.history import History
 from myharmony.config.model import OFF, Config, ConfigError
-from myharmony.config.service import ConfigService, EditError
+from myharmony.config.service import ConfigService, EditError, invalid
 from myharmony.config.store import dump_config_yaml, load_config, load_yaml
 from myharmony.drivers.base import Driver, DriverRegistry
 from myharmony.drivers.simulated import SimulatedDriver
@@ -112,7 +112,10 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
 
     @app.exception_handler(EditError)
     async def edit_error(request: Request, e: EditError):
-        return JSONResponse({"detail": e.detail, "problems": e.problems}, status_code=e.status)
+        body = {"detail": e.detail, "problems": e.problems}
+        if e.revision is not None:
+            body["revision"] = e.revision
+        return JSONResponse(body, status_code=e.status)
 
     @app.middleware("http")
     async def refuse_cross_site_writes(request: Request, call_next):
@@ -135,10 +138,9 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
     @app.get("/api/activities", dependencies=auth)
     async def activities():
         cfg = executor.config
-        return JSONResponse(
-            {"activities": [{"id": k, "name": a.name} for k, a in cfg.activities.items()],
-             "current": executor.state.current_activity, "revision": service.revision},
-            headers={"ETag": service.revision})
+        return tagged(service, {
+            "activities": [{"id": k, "name": a.name} for k, a in cfg.activities.items()],
+            "current": executor.current})
 
     @app.post("/api/activities/{activity_id}/start", dependencies=auth)
     async def start(activity_id: str) -> RunResult:
@@ -174,12 +176,12 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
 
     @app.get("/api/state", dependencies=auth)
     async def state():
-        return {"current_activity": executor.state.current_activity,
+        return {"current_activity": executor.current,
                 "devices": {k: v.model_dump() for k, v in executor.state.all().items()}}
 
     @app.get("/api/remote", dependencies=auth)
     async def remote():
-        cfg, current = executor.config, executor.state.current_activity
+        cfg, current = executor.config, executor.current
         buttons = {b: {"does": a[0], "repeats": a[1]}
                    for b, a in button_actions(cfg, current).items() if a is not None}
         return {"simulate": simulate, "current": current,
@@ -212,9 +214,9 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
         try:
             new_raw = load_yaml((await request.body()).decode())
         except ConfigError as e:
-            raise EditError(422, str(e), [str(e)]) from e
+            raise invalid(str(e)) from e
         if not isinstance(new_raw, dict):
-            raise EditError(422, "the setup must be a mapping", ["the setup must be a mapping"])
+            raise invalid("the setup must be a mapping")
 
         def replace(raw: dict) -> None:
             raw.clear()

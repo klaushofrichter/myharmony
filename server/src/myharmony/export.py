@@ -6,10 +6,12 @@ nothing is shortened in silence. Only here do infrared codes leave the server.""
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 from hashlib import sha256
 from typing import Any
 
 from myharmony.config.model import (
+    IR_DRIVER,
     Activity,
     CommandStep,
     Config,
@@ -17,7 +19,6 @@ from myharmony.config.model import (
     Device,
     Step,
     ir_codes,
-    missing_codes,
 )
 from myharmony.engine.router import button_origin
 from myharmony.engine.state import Loaded
@@ -48,7 +49,7 @@ class _Export:
             return None
         dev = self.config.devices[device]
         what = f"{dev.name} – {command}"
-        return f"{what} has no infrared code yet" if command in missing_codes(dev) \
+        return f"{what} has no infrared code yet" if IR_DRIVER in dev.commands[command] \
             else f"{what} is not sent by infrared"
 
     def _step_problem(self, step: Step) -> str | None:
@@ -127,9 +128,7 @@ class _Export:
         commands = {}
         for name in sorted(self.used[dev_id]):
             action = self.sendable[dev_id][name]
-            signal = codes.encode(action)
-            commands[name] = {"action": action, "carrier": signal.carrier,
-                              "intro": signal.intro, "repeat": signal.repeat}
+            commands[name] = {"action": action, **asdict(codes.encode(action))}
         return {"id": dev_id, "name": dev.name, "power": power,
                 "inputs": self.inputs.get(dev_id, {}), "commands": commands}
 
