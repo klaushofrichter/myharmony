@@ -1,6 +1,7 @@
 """IR code formats: wire layout, decoding of recorded (noisy) signals, validation."""
 
 import pytest
+
 from myharmony.ir.codes import (
     decode,
     encode,

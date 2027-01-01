@@ -1,6 +1,7 @@
 """Reading Flipper .ir files (the format of the public code collections)."""
 
 import pytest
+
 from myharmony.ir.codes import encode
 from myharmony.ir.flipper import parse
 

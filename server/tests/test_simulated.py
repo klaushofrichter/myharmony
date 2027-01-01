@@ -2,11 +2,12 @@
 
 import pytest
 from conftest import esp_only
+from test_executor import make
+
 from myharmony.config.model import Config
 from myharmony.drivers.base import DriverError, DriverRegistry
 from myharmony.drivers.fake import FakeDriver
 from myharmony.drivers.simulated import SimulatedDriver
-from test_executor import make
 
 
 def test_simulation_resolves_any_configured_command(basic_raw):

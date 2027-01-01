@@ -6,6 +6,7 @@ import time
 
 import pytest
 from fake_board import FakeBoard
+
 from myharmony.ir.link import IrLink, LinkError
 
 SIGNAL = {"carrier": 38000, "intro": [500, 20000], "repeat": [500, 20000]}

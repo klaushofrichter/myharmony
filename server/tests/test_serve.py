@@ -3,8 +3,9 @@
 import httpx
 import pytest
 from fake_board import FakeBoard
-from myharmony import __main__ as main_module
 from test_ir_link import until
+
+from myharmony import __main__ as main_module
 
 URL, TOKEN = "MYHARMONY_IR_URL", "MYHARMONY_IR_TOKEN_FILE"
 

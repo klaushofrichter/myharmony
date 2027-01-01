@@ -1,4 +1,5 @@
 import pytest
+
 from myharmony.config.model import Device
 from myharmony.drivers.base import DriverError, DriverRegistry
 from myharmony.drivers.fake import FakeDriver

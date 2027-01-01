@@ -4,13 +4,14 @@ import asyncio
 
 import pytest
 from fake_board import FakeBoard
+from test_ir_link import link_to, until
+
 from myharmony.config.store import validate_raw
 from myharmony.drivers.base import DriverError, DriverRegistry
 from myharmony.drivers.esp_ir import EspIrDriver
 from myharmony.engine.executor import Executor
 from myharmony.engine.state import StateStore
 from myharmony.ir.codes import encode
-from test_ir_link import link_to, until
 
 CODE = {"protocol": "nec", "address": 4, "command": 8}
 
