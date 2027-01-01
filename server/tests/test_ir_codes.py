@@ -130,6 +130,8 @@ def test_noise_does_not_decode():
     ({"protocol": "raw", "carrier": 38000, "intro": [], "repeat": [5, 5]}, "intro"),
     ({"protocol": "raw", "carrier": 38000, "intro": [5, 5], "repeat": [77, 0]}, "repeat"),
     ({"protocol": "raw", "carrier": 38000, "intro": [77] * 514, "repeat": [5, 5]}, "intro"),
+    ({"protocol": "raw", "carrier": 38000, "intro": [20001, 77], "repeat": [5, 5]}, "intro"),
+    ({"protocol": "raw", "carrier": 38000, "intro": [5, 5], "repeat": [77, 500001]}, "repeat"),
     ({"protocol": "raw", "carrier": 38000, "intro": "77", "repeat": [5, 5]}, "intro"),
 ])
 def test_problem_names_the_field_not_the_value(action, names):

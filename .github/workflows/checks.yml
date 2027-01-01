@@ -79,3 +79,27 @@ jobs:
           name: e2e-test-results
           path: web/test-results/
           retention-days: 7
+
+  firmware:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        board: [t-embed, atoms3-lite]
+    env:
+      CORE: 3.3.11
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tests that need no board
+        run: firmware/test/run.sh
+      - uses: arduino/setup-arduino-cli@v2
+      - uses: actions/cache@v5
+        with:
+          path: ~/.arduino15
+          key: arduino-esp32-${{ env.CORE }}
+      - name: Build for ${{ matrix.board }}
+        run: |
+          arduino-cli config init --overwrite --additional-urls \
+            https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install "esp32:esp32@$CORE"
+          firmware/build.sh ${{ matrix.board }}

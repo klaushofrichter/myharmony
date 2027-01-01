@@ -12,7 +12,8 @@ from websockets.exceptions import ConnectionClosed
 
 def _bad_times(times) -> bool:
     return (not isinstance(times, list) or len(times) % 2 == 1 or len(times) > 512
-            or any(type(t) is not int or t <= 0 for t in times))
+            or any(type(t) is not int or not 0 < t <= (500000 if i % 2 else 20000)
+                   for i, t in enumerate(times)))
 
 
 class FakeBoard:

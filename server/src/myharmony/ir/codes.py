@@ -13,6 +13,7 @@ from typing import Any
 
 MAX_TIMES = 512
 MIN_CARRIER, MAX_CARRIER = 30000, 60000
+MAX_ON, MAX_OFF = 20000, 500000  # same limits as firmware/myharmony/protocol.h
 FRAME_GAP = 10000  # an off time this long ends a frame
 
 
@@ -39,6 +40,8 @@ def _times_problem(times: Any) -> str | None:
         return f"must be a list of on/off pairs, at most {MAX_TIMES} times"
     if any(type(t) is not int or t <= 0 for t in times):
         return "every time must be a whole number above 0"
+    if max(times[::2]) > MAX_ON or max(times[1::2]) > MAX_OFF:
+        return f"on times go up to {MAX_ON} and off times up to {MAX_OFF}"
     return None
 
 

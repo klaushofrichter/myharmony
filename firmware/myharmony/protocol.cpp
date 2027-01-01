@@ -1,0 +1,51 @@
+#include "protocol.h"
+
+static bool checkTimes(const char* name, const std::vector<long>& times, std::string& error) {
+  if (times.empty() || times.size() % 2 || times.size() > MAX_TIMES) {
+    error = std::string(name) + ": must be on/off pairs, at most 512 times";
+    return false;
+  }
+  for (size_t i = 0; i < times.size(); i++) {
+    if (times[i] <= 0 || times[i] > (i % 2 ? MAX_OFF : MAX_ON)) {
+      error = std::string(name) + ": a time is out of range";
+      return false;
+    }
+  }
+  return true;
+}
+
+bool checkSignal(long carrier, const std::vector<long>& intro, const std::vector<long>& repeat,
+                 long count, std::string& error) {
+  if (carrier < MIN_CARRIER || carrier > MAX_CARRIER) {
+    error = "carrier is out of range";
+    return false;
+  }
+  if (count < 0 || count > MAX_COUNT) {
+    error = "count is out of range";
+    return false;
+  }
+  return checkTimes("intro", intro, error) && checkTimes("repeat", repeat, error);
+}
+
+std::vector<Chunk> chunks(const std::vector<long>& times) {
+  std::vector<Chunk> out;
+  Chunk current;
+  for (size_t i = 0; i < times.size(); i++) {
+    bool off = i % 2;
+    if (off && (times[i] >= PAUSE_FROM || i + 1 == times.size())) {
+      current.pause = times[i];
+      out.push_back(current);
+      current = Chunk();
+    } else {
+      current.times.push_back(times[i]);
+    }
+  }
+  return out;
+}
+
+bool sameToken(const std::string& expected, const std::string& given) {
+  if (expected.empty() || expected.size() != given.size()) return false;
+  unsigned char diff = 0;
+  for (size_t i = 0; i < expected.size(); i++) diff |= expected[i] ^ given[i];
+  return diff == 0;
+}
