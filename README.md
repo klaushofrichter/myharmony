@@ -127,8 +127,7 @@ export MYHARMONY_DENON_HOST=<receiver-address>
 ```
 
 Then tell Claude *"control the Denon over the network"*. The infrared codes stay in the setup, for
-remotes that have only infrared. Tested so far with a made-up receiver; a real AVR-X2700H has only
-been asked for its state.
+remotes that have only infrared. Tested with an AVR-X2700H.
 
 ## Configure by talking to Claude
 

@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 GAP_S = 0.05  # the protocol wants this much between two messages
 AFTER_ON_S = 1.0  # and this much after switching it on
 CONNECT_S = 3
-ANSWER_S = 1.0
+ANSWER_S = 3.0  # usually 0.1, but it says nothing for up to 2 s while it changes the input
 LIMIT_S = 4.0  # for the receiver to do what it was told
 IDLE_S = 10.0  # then the connection is closed: older receivers allow only one
 

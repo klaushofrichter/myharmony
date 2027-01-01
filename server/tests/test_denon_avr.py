@@ -84,6 +84,22 @@ async def test_an_input_it_missed_while_waking_up_is_sent_again(rig):
     assert box.got == ["SIMPLAY", "SIMPLAY"] and box.state["SI"] == "MPLAY"
 
 
+async def test_it_may_be_quiet_while_it_changes_the_input(rig, monkeypatch):
+    monkeypatch.undo()  # with the real times
+    box, ex = rig
+    box.busy_s = 2.1
+    assert (await ex.send_command("avr", "InputMediaPlayer")).ok
+    assert box.got == ["SIMPLAY"]
+
+
+async def test_volume_right_after_an_input_change(rig, monkeypatch):
+    monkeypatch.undo()
+    box, ex = rig
+    box.busy_s = 1.5
+    box._do("SIMPLAY")
+    assert (await ex.press("VolumeUp")).ok and box.state["MV"] == "51"
+
+
 async def test_a_command_it_does_not_follow_is_an_error(rig):
     box, ex = rig
     box.deaf = 100
