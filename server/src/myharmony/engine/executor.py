@@ -16,7 +16,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from myharmony.config.model import OFF, Config, DelayStep, WaitForStep
+from myharmony.config.model import OFF, CommandStep, Config, DelayStep, WaitForStep
 from myharmony.drivers.base import Driver, DriverError, DriverRegistry
 from myharmony.engine.planner import PlannedStep, plan_fix, plan_switch
 from myharmony.engine.router import repeats_while_held, resolve_button
@@ -30,6 +30,7 @@ class RunResult(BaseModel):
     ok: bool
     sent: list[str] = []
     error: str | None = None
+    warnings: list[str] = []
 
 
 class SendRecord(BaseModel):
@@ -105,8 +106,7 @@ class Executor:
             step = resolved[0]
             sent: list[str] = []
             try:
-                drv, action = self.registry.resolve(
-                    step.device, self.config.devices[step.device], step.command)
+                drv, action = self._resolve(step)
                 hold = _Hold(step.device, step.command, drv, action, native=False,
                              started=time.monotonic())
                 if await drv.hold_start(step.device, action, command=step.command):
@@ -202,8 +202,35 @@ class Executor:
         if failure is not None:
             raise failure
 
+    def _resolve(self, step: CommandStep) -> tuple[Driver, dict[str, Any]]:
+        """The driver and action for a command; DriverError if it can't be sent as configured."""
+        drv, action = self.registry.resolve(
+            step.device, self.config.devices[step.device], step.command)
+        if p := drv.problem(step.device, action, command=step.command):
+            raise DriverError(p)
+        return drv, action
+
+    def _check(self, plan: list[PlannedStep]) -> tuple[list[PlannedStep], list[str], list[str]]:
+        """Before anything is sent: (steps to run, problems, warnings)."""
+        run, problems, warnings = [], [], []
+        for planned in plan:
+            if isinstance(planned.step, CommandStep):
+                try:
+                    self._resolve(planned.step)
+                except DriverError as e:
+                    if planned.optional:
+                        warnings.append(f"{planned.step.device} was not turned off: {e}")
+                    else:
+                        problems.append(str(e))
+                    continue
+            run.append(planned)
+        return run, list(dict.fromkeys(problems)), warnings
+
     async def _run(self, plan: list[PlannedStep]) -> RunResult:
         sent: list[str] = []
+        plan, problems, warnings = self._check(plan)
+        if problems:
+            return RunResult(ok=False, error="; ".join(problems), warnings=warnings)
         try:
             for planned in plan:
                 step = planned.step
@@ -212,16 +239,15 @@ class Executor:
                 elif isinstance(step, WaitForStep):
                     await self._wait_for(step)
                 else:
-                    dev = self.config.devices[step.device]
-                    drv, action = self.registry.resolve(step.device, dev, step.command)
+                    drv, action = self._resolve(step)
                     for _ in range(step.repeat):
                         await self._send(drv, step.device, action, step.command)
                         sent.append(f"{step.device}.{step.command}")
                     if planned.effect_device is not None:
                         self.state.set(planned.effect_device, source="assumed", **planned.effect)
         except (DriverError, _Abort) as e:
-            return RunResult(ok=False, sent=sent, error=str(e))
-        return RunResult(ok=True, sent=sent)
+            return RunResult(ok=False, sent=sent, error=str(e), warnings=warnings)
+        return RunResult(ok=True, sent=sent, warnings=warnings)
 
     async def _wait_for(self, step: WaitForStep) -> None:
         deadline = time.monotonic() + step.timeout_ms / 1000

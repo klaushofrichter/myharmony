@@ -218,3 +218,52 @@ async def test_reload_waits_for_running_switch():
     new.global_buttons.pop("ActivityTV")
     r, _ = await asyncio.gather(ex.start_activity("watch_appletv"), ex.reload(new))
     assert r.ok and state.current_activity is None
+
+
+# ---- missing codes -------------------------------------------------------------
+
+
+async def test_missing_needed_codes_send_nothing():
+    _cfg, drv, state, ex = make(no_code={"avr.InputMediaPlayer", "tv.InputHdmi2"})
+    r = await ex.start_activity("watch_appletv")
+    assert not r.ok and r.sent == [] and sent(drv) == []
+    assert "tv.InputHdmi2" in r.error and "avr.InputMediaPlayer" in r.error
+    assert state.current_activity is None and state.get("avr").power == "off"
+
+
+async def test_missing_off_code_of_an_unused_device_is_only_a_warning():
+    _cfg, drv, state, ex = make(no_code={"ps5.PowerOff"})
+    state.set("ps5", power="unknown")
+    r = await ex.start_activity("watch_appletv")
+    assert r.ok and "ps5.PowerOff" not in sent(drv)
+    assert len(r.warnings) == 1 and r.warnings[0].startswith("ps5 was not turned off: ")
+    assert state.get("ps5").power == "unknown" and state.current_activity == "watch_appletv"
+
+
+async def test_all_off_and_fix_skip_a_missing_off_code():
+    _cfg, drv, state, ex = make(no_code={"ps5.PowerOff"})
+    await ex.start_activity("watch_appletv")
+    state.set("ps5", power="on")
+    fixed = await ex.fix()
+    assert fixed.ok and len(fixed.warnings) == 1
+    off = await ex.start_activity(None)
+    assert off.ok and len(off.warnings) == 1
+    assert sent(drv)[-1] == "avr.PowerOff" and state.get("ps5").power == "on"
+
+
+async def test_button_sequence_with_a_missing_code_sends_nothing():
+    cfg, drv, _state, ex = make(no_code={"avr.InputGame"})
+    cfg.activities["watch_appletv"].buttons["Red"] = [
+        CommandStep(device="avr", command="Mute"), CommandStep(device="avr", command="InputGame")]
+    await ex.start_activity("watch_appletv")
+    before = sent(drv)
+    r = await ex.press("Red")
+    assert not r.ok and "avr.InputGame" in r.error and sent(drv) == before
+
+
+async def test_holding_a_button_without_a_code_starts_nothing():
+    _cfg, drv, _state, ex = make(no_code={"avr.VolumeUp"}, supports_hold=True)
+    await ex.start_activity("watch_appletv")
+    r = await ex.button_down("VolumeUp")
+    assert not r.ok and "avr.VolumeUp" in r.error
+    assert not any(op == "hold_start" for op, _, _ in drv.calls) and ex._holds == {}

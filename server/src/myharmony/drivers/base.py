@@ -15,6 +15,10 @@ class DriverError(RuntimeError):
 class Driver(Protocol):
     name: str
 
+    def problem(self, device_id: str, action: dict[str, Any], *, command: str) -> str | None:
+        """Why this command can't be sent as it is configured (no code yet), or None."""
+        ...
+
     async def send(self, device_id: str, action: dict[str, Any], *, command: str) -> None: ...
 
     async def get_state(self, device_id: str) -> dict[str, str] | None:

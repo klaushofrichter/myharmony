@@ -9,6 +9,9 @@ from typing import Any
 class SimulatedDriver:
     name = "simulated"
 
+    def problem(self, device_id: str, action: dict[str, Any], *, command: str) -> str | None:
+        return None
+
     async def send(self, device_id: str, action: dict[str, Any], *, command: str) -> None:
         return None
 
