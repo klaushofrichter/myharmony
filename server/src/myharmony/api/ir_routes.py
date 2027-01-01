@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 import time
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
@@ -13,7 +14,7 @@ from myharmony.api.edit_routes import write_params
 from myharmony.config.model import IR_DRIVER
 from myharmony.config.service import Change, ConfigService, EditError
 from myharmony.engine.executor import RunResult
-from myharmony.ir import codes, flipper
+from myharmony.ir import codes, flipper, pronto
 from myharmony.ir.link import IrLink, LinkError
 
 COMMAND = r"^[A-Za-z0-9_+-]{1,40}$"
@@ -33,8 +34,10 @@ class Learn(_Body):
 
 
 class CodeFile(_Body):
-    file: str = Field(max_length=MAX_FILE)
-    mapping: dict[str, str] | None = None  # our command -> name in the file
+    """Either a Flipper file, or commands with Pronto timings as in the public archive."""
+    file: str | None = Field(default=None, max_length=MAX_FILE)
+    commands: list[dict[str, Any]] | None = None
+    mapping: dict[str, str] | None = None  # our command -> name in the source
     replace: bool = False
 
 
@@ -133,12 +136,15 @@ def add_ir_routes(app: FastAPI, service: ConfigService, link: IrLink | None, aut
     async def import_codes(dev_id: str, body: CodeFile, request: Request) -> dict:
         have = ir_codes(dev_id)
         try:
-            usable, unusable = flipper.parse(body.file)
+            if (body.file is None) == (body.commands is None):
+                raise ValueError("give either a code file or commands")
+            usable, unusable = (pronto.actions(body.commands) if body.file is None
+                                else flipper.parse(body.file))
         except ValueError as e:
             raise EditError(422, str(e), [str(e)]) from e
         if body.mapping is None:
             return {"names": list(usable), "unusable": unusable}
-        problems = [f"'{name}': {unusable.get(name, 'not in the file')}"
+        problems = [f"'{name}': {unusable.get(name, 'not among the codes')}"
                     for name in body.mapping.values() if name not in usable]
         problems += [f"'{c}' is not a valid command name" for c in body.mapping
                      if not re.fullmatch(COMMAND, c)]
