@@ -210,7 +210,7 @@ async def test_remote_buttons_follow_current_activity(client):
     r = (await client.get("/api/remote", headers=AUTH)).json()
     assert r["current"] is None and r["simulate"] is False
     assert set(r["buttons"]) == {"Off", "ActivityTV"}
-    assert {"id": "play_ps5", "name": "Play PS5"} in r["activities"]
+    assert {"id": "play_ps5", "name": "Play PS5", "short_name": None} in r["activities"]
     await client.post("/api/activities/watch_appletv/start", headers=AUTH)
     r = (await client.get("/api/remote", headers=AUTH)).json()
     assert r["current"] == "watch_appletv"

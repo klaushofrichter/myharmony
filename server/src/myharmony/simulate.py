@@ -21,6 +21,7 @@ from myharmony.config.model import (
 from myharmony.engine.planner import plan_switch
 from myharmony.engine.router import repeats_while_held, resolve_button
 from myharmony.engine.state import DeviceState
+from myharmony.remotes import label_warnings
 
 
 def _seconds(ms: int) -> str:
@@ -135,7 +136,7 @@ def check_activities(config: Config) -> list[str]:
                 f"{dev_id}: power is a single toggle, so its state is only assumed; if it is "
                 "switched by hand, the next activity change may turn it the wrong way. "
                 "Discrete on/off codes or a network driver avoid this.")
-    return warnings
+    return warnings + label_warnings(config)
 
 
 def check_data(config: Config, only: str | None = None) -> dict:

@@ -49,6 +49,10 @@ class _Abort(Exception):
     pass
 
 
+class ScreenChanged(Exception):
+    """The tapped entry is no longer what the remote's screen shows."""
+
+
 @dataclass
 class _Hold:
     device: str
@@ -99,6 +103,15 @@ class Executor:
     async def press(self, button: str) -> RunResult:
         async with self._lock:
             return await self._press_locked(button)
+
+    async def press_screen(self, activity: str, index: int, label: str) -> RunResult:
+        """An entry on the remote's screen; ScreenChanged if it is not there any more."""
+        async with self._lock:
+            act = self.config.activities.get(activity)
+            if act is None or activity != self.state.current_activity \
+                    or not 0 <= index < len(act.screen) or act.screen[index].label != label:
+                raise ScreenChanged
+            return await self._run([PlannedStep(step=s) for s in act.screen[index].steps])
 
     async def send_command(self, device: str, command: str) -> RunResult:
         """One command of one device, once: for trying it out. Changes no state."""
