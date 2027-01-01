@@ -10,9 +10,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-import pytest
-
 import bridge
+import pytest
 
 BRIDGE = Path(bridge.__file__)
 pytestmark = pytest.mark.skipif(not bridge.is_ready(), reason="run `bridge.py setup` first")
