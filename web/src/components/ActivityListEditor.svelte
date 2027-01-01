@@ -13,7 +13,7 @@
   } = $props();
 
   // svelte-ignore state_referenced_locally
-  const before = remote.activities; // a new editor is made after every change of the setup
+  const before = remote.activities; // a new editor is made for every revision
   let chosen = $state.raw(before);
   $effect(() => { guard.dirty = chosen !== before; });
   const others = $derived(activities.filter((a) => !chosen.includes(a.id)));

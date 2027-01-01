@@ -263,3 +263,35 @@ test('the editor of the activity before is gone while the next one loads', async
   go();
   await expect(editor(page)).toBeVisible();
 });
+
+test('a change made elsewhere does not touch an unsaved list of activities', async ({ page }) => {
+  await customize(page);
+  await page.getByLabel('Activity', { exact: true }).selectOption('');
+  await editor(page).getByRole('button', { name: 'Remove Watch Apple TV' }).click();
+  await page.request.patch('/api/activities/play_ps5', { data: { short_name: 'Theirs' } });
+  await page.waitForTimeout(3500); // one refresh of the page
+  await expect(editor(page).getByRole('button', { name: 'Add Watch Apple TV' })).toBeVisible();
+  await save(page);
+  await expect(editor(page).getByRole('alert')).toContainText('changed elsewhere');
+  await editor(page).getByRole('button', { name: 'Load the new version' }).click();
+  await expect(editor(page).getByRole('button', { name: 'Remove Watch Apple TV' })).toBeVisible();
+  await editor(page).getByRole('button', { name: 'Remove Watch Apple TV' }).click();
+  await save(page);
+  await expect(lcd(page).getByRole('button')).toHaveText(['Theirs', 'Movies']);
+});
+
+test('an activity deleted elsewhere is said, and what was typed stays until then', async ({ page }) => {
+  await customize(page);
+  await page.getByLabel('Activity', { exact: true }).selectOption('movie_night');
+  await key(page, 'screen-1').click();
+  await editor(page).getByLabel('Short name').fill('Mine');
+  await page.request.delete('/api/activities/movie_night');
+  const gone = page.getByRole('alert').filter({ hasText: 'deleted elsewhere' });
+  await expect(gone).toBeVisible();
+  await expect(editor(page).getByLabel('Short name')).toHaveValue('Mine');
+  await gone.getByRole('button', { name: 'Discard my changes' }).click();
+  await expect(page.getByLabel('Activity', { exact: true })).toHaveValue('watch_appletv');
+  await expect(editor(page)).toBeVisible();
+  await page.getByRole('radio', { name: 'Use' }).click(); // nothing left to ask about
+  await expect(page.getByRole('radio', { name: 'Use' })).toBeChecked();
+});

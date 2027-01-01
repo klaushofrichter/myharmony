@@ -4,7 +4,7 @@
 
 STATE holds `remote` (what is on it), `remotes` (what is connected), `calls`, and `fail`:
 {command: error}, plus switches a test sets: `lose_button`, `bad_write`, `flaky_backup`,
-`empty_backup`, `slow_write`, `slow_backup`."""
+`empty_backup`, `slow_write`, `slow_backup`, `no_object` (a command), `remotes_after_backup`."""
 
 import hashlib
 import json
@@ -40,7 +40,9 @@ def answer(state, command, args):
     if command == "setup":
         return {"ready": True}
     if command == "identify":
-        return {"remotes": state["remotes"]}
+        later = state.get("remotes_after_backup")
+        return {"remotes": state["remotes"] if later is None or "backup" not in state["calls"]
+                else later}
     if command == "build":
         Path(args[1]).write_text(Path(args[0]).read_text())
         return {"bytes": 1000, "limit": 327680, "cut": state.get("cut", {})}
@@ -73,6 +75,8 @@ def main():
     state["calls"].append(command)
     error = state.get("fail", {}).get(command)
     result = {"error": error} if error else answer(state, command, args)
+    if state.get("no_object") == command:
+        result = []
     replaced = Path(file).with_suffix(f".{command}.tmp")  # a test may be reading it
     replaced.write_text(json.dumps(state))
     replaced.replace(file)

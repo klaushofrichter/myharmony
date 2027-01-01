@@ -33,6 +33,7 @@
   let page = $state(0);
   let edition = $state(0); // counts saves: each one starts a new editor
   let error = $state('');
+  let listRevision = $state(untrack(() => info.revision)); // the setup that the list editor started from
 
   async function load() {
     const id = activity;
@@ -53,15 +54,32 @@
     } catch (e) { error = errorText(e); }
   }
 
-  async function saved() { guard.dirty = false; await refresh(); await load(); edition += 1; }
+  async function saved() {
+    guard.dirty = false;
+    await refresh();
+    listRevision = info.revision;
+    await load();
+    edition += 1;
+  }
+
+  const gone = $derived(activity !== '' && !info.activities.some((a) => a.id === activity));
+
+  function discard() {
+    guard.dirty = false;
+    activity = info.activities[0]?.id ?? '';
+    page = 0;
+    load();
+  }
 
   // The setup changed elsewhere: show it, unless that would replace what is being edited.
   const revision = $derived(info.revision);
   $effect(() => {
     void revision;
     untrack(() => {
-      if (activity && !info.activities.some((a) => a.id === activity)) activity = info.activities[0]?.id ?? '';
-      if (!guard.dirty && revision !== loaded?.revision) load();
+      if (guard.dirty) return;
+      listRevision = revision;
+      if (gone) activity = info.activities[0]?.id ?? '';
+      if (revision !== loaded?.revision) load();
     });
   });
   onMount(() => () => { guard.dirty = false; });
@@ -113,10 +131,16 @@
       <button class="names" onclick={() => select('screen')}>{remote.screen ? 'Name and screen' : 'Name'}</button>
     {/if}
     <div class="panel">
+      {#if gone && guard.dirty}
+        <div class="error-box" role="alert">
+          This activity was deleted elsewhere. What you changed cannot be saved.
+          <button onclick={discard}>Discard my changes</button>
+        </div>
+      {/if}
       {#if error}<p class="error-box" role="alert">{error}</p>{/if}
       {#if !activity}
-        {#key `${edition} ${info.revision} ${remote.activities.join(' ')}`}
-          <ActivityListEditor {remote} activities={info.activities} revision={info.revision}
+        {#key `${edition} ${listRevision}`}
+          <ActivityListEditor {remote} activities={info.activities} revision={listRevision}
                               onsaved={saved} reload={saved} />
         {/key}
       {:else if loaded && loaded.activity !== activity}

@@ -10,17 +10,21 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import fcntl
 import json
 import os
 import shlex
+import signal
 import sys
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any
 
+import anyio
 import httpx
 
 from myharmony import remotes
@@ -58,37 +62,63 @@ async def _api(client: httpx.AsyncClient, method: str, path: str, body: Any = No
 
 
 class _Bridge:
-    def __init__(self, command: list[str], say: Say):
-        self.command, self.say = command, say
-        self.must_finish = False  # set once the remote is being changed
+    def __init__(self, command: list[str]):
+        self.command = command
+        self.keep_open: tuple[int, ...] = ()  # the lock: held for as long as a bridge runs
 
     async def __call__(self, name: str, *args: Any) -> dict:
         """One command's answer. Its progress goes straight to stderr."""
         # A session of its own, so that Ctrl-C only reaches us.
         process = await asyncio.create_subprocess_exec(
             *self.command, name, *map(str, args), stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE, start_new_session=True)
-        work = asyncio.ensure_future(asyncio.wait_for(process.communicate(), COMMAND_SECONDS))
-        while True:
-            try:
-                out, _ = await asyncio.shield(work)
-                break
-            except TimeoutError:
-                process.kill()
-                raise Stop(f"'{name}' took too long.") from None
-            except asyncio.CancelledError:
-                if not self.must_finish:
-                    process.kill()
-                    raise
-                asyncio.current_task().uncancel()
-                self.say("Not stopping now: leave the remote connected until this is done.")
+            stdout=asyncio.subprocess.PIPE, start_new_session=True, pass_fds=self.keep_open)
+        try:
+            out, _ = await asyncio.wait_for(process.communicate(), COMMAND_SECONDS)
+        except TimeoutError:
+            process.kill()
+            raise Stop(f"'{name}' took too long.") from None
+        except asyncio.CancelledError:
+            process.kill()
+            raise
         try:
             answer = json.loads(out)
         except ValueError:
-            raise Stop(f"'{name}' gave no answer.") from None
+            answer = None
+        if not isinstance(answer, dict):
+            raise Stop(f"'{name}' gave no answer.")
         if "error" in answer or process.returncode:
             raise Stop(answer.get("error") or f"'{name}' failed.")
         return answer
+
+
+async def _to_the_end(job: Coroutine[Any, Any, bool], say: Say) -> bool:
+    """Run a job that must not stop halfway, whoever cancels us and however often."""
+    loop, said = asyncio.get_running_loop(), False
+
+    def notice() -> None:
+        nonlocal said
+        if not said:
+            said = True
+            say("Not stopping now: leave the remote connected until this is done.")
+
+    # Ctrl-C: asyncio cancels every task at the second one, so it must not get to see any.
+    try:
+        before = signal.signal(signal.SIGINT, lambda *_: loop.call_soon_threadsafe(notice))
+    except ValueError:  # not the main thread: nobody can press Ctrl-C here
+        before = None
+    task = asyncio.create_task(job)  # its own, so that cancelling us leaves it alone
+    try:
+        with anyio.CancelScope(shield=True):  # the MCP server repeats a cancellation forever
+            while not task.done():
+                try:
+                    await asyncio.wait({task})
+                except asyncio.CancelledError:
+                    asyncio.current_task().uncancel()
+                    notice()
+    finally:
+        if before is not None:
+            signal.signal(signal.SIGINT, before)
+    return task.result()
 
 
 # ---- is the built file what the server meant? ---------------------------------------
@@ -177,9 +207,24 @@ def _write_note(backup: Path, sha256: str, loaded: dict) -> None:
     _note_file(backup).write_text(json.dumps({"sha256": sha256, **loaded}, indent=1))
 
 
-def _new_backup(folder: Path, remote_id: str) -> Path:
+@contextmanager
+def _only_one(folder: Path, bridge: _Bridge) -> Iterator[None]:
+    """Two programs must not talk to a remote at once."""
     folder.mkdir(parents=True, exist_ok=True)
     folder.chmod(0o700)
+    with (folder / ".lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Stop("Another load is still running. Wait until it is done.") from None
+        bridge.keep_open = (lock.fileno(),)
+        try:
+            yield
+        finally:
+            bridge.keep_open = ()
+
+
+def _new_backup(folder: Path, remote_id: str) -> Path:
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
     for n in range(1000):
         file = folder / f"{remote_id}-{stamp}-{n:03}.ezhex"
@@ -222,19 +267,27 @@ async def _report(client: httpx.AsyncClient, remote_id: str, loaded: dict) -> No
 async def _put(client: httpx.AsyncClient, bridge: _Bridge, remote: remotes.Remote, file: Path,
                loaded: dict, backups: Path, tmp: Path, say: Say) -> bool:
     """Back up, write, read back, compare, report."""
-    await _check_connected(bridge, remote)
-    say("Saving what is on the remote…")
-    old = await _back_up(bridge, remote, backups, tmp)
-    say(f"Backup: {old}")
-    say("Writing. Leave the remote connected…")
-    bridge.must_finish = True
+    with _only_one(backups, bridge):
+        await _check_connected(bridge, remote)
+        say("Saving what is on the remote…")
+        old = await _back_up(bridge, remote, backups, tmp)
+        say(f"Backup: {old}")
+        await _check_connected(bridge, remote)  # that took a while
+        say("Writing. Leave the remote connected…")
+        return await _to_the_end(
+            _write(client, bridge, remote, file, loaded, backups, old, say), say)
+
+
+async def _write(client: httpx.AsyncClient, bridge: _Bridge, remote: remotes.Remote, file: Path,
+                 loaded: dict, backups: Path, old: Path, say: Say) -> bool:
     try:
         await bridge("write", file)
         now = _new_backup(backups, remote.id)
         made = await bridge("backup", now)
         if not (await bridge("same", file, now))["same"]:
             raise Stop("What is on the remote now is not what was written.")
-    except Stop as e:
+        _write_note(now, made["sha256"], loaded)
+    except Exception as e:  # noqa: BLE001 - whatever it is, the way back must be said
         say(f"{e}")
         say("The remote may not work now. To put back what was on it:")
         say(f"  tools/load-remote {remote.id} --restore {shlex.quote(str(old))}")
@@ -243,7 +296,6 @@ async def _put(client: httpx.AsyncClient, bridge: _Bridge, remote: remotes.Remot
         except Stop as gone:
             say(f"{gone}")
         return False
-    _write_note(now, made["sha256"], loaded)
     say(f"Done: the {remote.name} was written, read back, and is identical.")
     try:
         await _report(client, remote.id, loaded)
@@ -268,7 +320,7 @@ async def _guarded(job: Any, say: Say) -> bool:
         say(f"{e}")
         say("Nothing was written to a remote.")
         return False
-    except asyncio.CancelledError:  # only gets through before a write
+    except asyncio.CancelledError:  # only before a write, see _to_the_end
         say("Stopped. Nothing was written to a remote.")
         raise
 
@@ -281,7 +333,7 @@ async def load(client: httpx.AsyncClient, remote_id: str, bridge: list[str], bac
         export = await _api(client, "GET", f"/api/remotes/{remote.id}/export")
         if not export["activities"]:
             raise Stop(f"The setup has no activities for the {remote.name}.")
-        run = _Bridge(bridge, say)
+        run = _Bridge(bridge)
         say(f"For the {remote.name}: "
             + ", ".join(a["label"] for a in export["activities"]))
         for item in export["left_out"]:
@@ -314,7 +366,7 @@ async def restore(client: httpx.AsyncClient, remote_id: str, file: Path, bridge:
         remote = _remote(remote_id)
         if not Path(file).is_file():
             raise Stop(f"There is no file {file}.")
-        run = _Bridge(bridge, say)
+        run = _Bridge(bridge)
         await run("setup")
         loaded = {k: v for k, v in _note(Path(file)).items() if k in NOTE}
         with tempfile.TemporaryDirectory() as folder:

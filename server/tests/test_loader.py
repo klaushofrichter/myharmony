@@ -1,22 +1,27 @@
 """Loading a remote: nothing is written without a backup, nothing is claimed unchecked."""
 
 import asyncio
+import fcntl
 import json
+import signal
 import stat
 import sys
 from pathlib import Path
 
+import anyio
 import httpx
 import pytest
 import yaml
 
+from myharmony import loader
 from myharmony.api.app import create_app
 from myharmony.drivers.fake import FakeDriver
 from myharmony.loader import load, restore
 
 OURS = {"model": "Harmony 550", "skin": 41, "firmware": "2.6", "profile": "harmony-550"}
 CHECKS = ["setup", "build", "describe"]
-NORMAL = [*CHECKS, "identify", "backup", "backup", "same", "write", "backup", "same"]
+NORMAL = [*CHECKS, "identify", "backup", "backup", "same", "identify",
+          "write", "backup", "same"]
 
 
 class Bench:
@@ -126,7 +131,8 @@ async def test_nothing_is_written_when_something_is_wrong(bench, trouble, says, 
     assert await bench.status() == "never"
 
 
-@pytest.mark.parametrize("trouble", [{"fail": {"write": "it stopped"}}, {"bad_write": True}])
+@pytest.mark.parametrize("trouble", [{"fail": {"write": "it stopped"}}, {"bad_write": True},
+                                     {"no_object": "write"}])
 async def test_a_write_that_went_wrong_says_how_to_go_back(bench, trouble):
     bench.set(**trouble)
     assert await bench.load() is False
@@ -203,7 +209,7 @@ async def test_ctrl_c_before_and_after_the_write(bench, stop_at, finished):
     """Before: nothing is written. After: the check still runs, so the answer is known."""
     bench.set(slow_backup=0.5)
     task = asyncio.create_task(bench.load())
-    wanted = NORMAL.index("write") + 1 if finished else NORMAL.index("identify") + 1
+    wanted = len(NORMAL) - 1 if finished else NORMAL.index("identify") + 1
     while len(bench.get()["calls"]) < wanted:
         await asyncio.sleep(0.02)
     await asyncio.sleep(0.2)
@@ -228,3 +234,123 @@ async def test_a_setup_without_activities_is_not_loaded(bench):
     await bench.client.patch("/api/remotes/harmony-550", json={"activities": []})
     assert await bench.load() is False
     assert "no activities" in bench.text and bench.get()["calls"] == []
+
+
+async def test_a_remote_exchanged_after_the_backup_is_not_written(bench):
+    for later in ([], [OURS, OURS]):
+        bench.lines.clear()
+        bench.set(calls=[], remotes=[OURS], remotes_after_backup=later)
+        assert await bench.load() is False
+        assert "write" not in bench.get()["calls"] and await bench.status() == "never"
+        assert "Nothing was written" in bench.text
+
+
+async def test_a_problem_of_our_own_after_the_write_still_says_how_to_go_back(bench, monkeypatch):
+    real, calls = loader._new_backup, []
+
+    def full(*args):
+        calls.append(args)
+        if len(calls) == 2:
+            raise OSError("disk full")
+        return real(*args)
+    monkeypatch.setattr(loader, "_new_backup", full)
+    assert await bench.load() is False
+    assert "disk full" in bench.text and "--restore" in bench.text
+    assert "Nothing was written" not in bench.text and await bench.status() == "unknown"
+
+
+async def test_two_loads_at_once(bench):
+    bench.backups.mkdir()
+    with (bench.backups / ".lock").open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        assert await bench.load() is False
+    assert "Another load" in bench.text and "Nothing was written" in bench.text
+    assert bench.get()["calls"] == CHECKS
+    assert await bench.load() is True
+
+
+async def writing(bench):
+    async with asyncio.timeout(10):
+        while "Writing" not in bench.text:
+            await asyncio.sleep(0.02)
+    await asyncio.sleep(0.2)
+
+
+@pytest.mark.parametrize("good", [True, False])
+async def test_cancelled_again_and_again_while_writing(bench, good):
+    """As the MCP server does it: the cancellation comes back at every wait."""
+    bench.set(slow_write=0.5, bad_write=not good)
+    async with anyio.create_task_group() as group:
+        group.start_soon(bench.load)
+        await writing(bench)
+        group.cancel_scope.cancel()
+        with anyio.CancelScope(shield=True):
+            while len(bench.get()["calls"]) < len(NORMAL):
+                await asyncio.sleep(0.02)
+    assert bench.get()["calls"] == NORMAL
+    assert "Nothing was written" not in bench.text
+    assert await bench.status() == ("current" if good else "unknown")
+
+
+@pytest.mark.parametrize("good", [True, False])
+async def test_cancelled_while_the_server_is_told(bench, good):
+    bench.set(bad_write=not good)
+    real, telling = bench.client.request, asyncio.Event()
+
+    async def request(method, url, **kw):
+        if str(url).endswith("/loaded"):
+            telling.set()
+            await asyncio.sleep(0.3)
+        return await real(method, url, **kw)
+    bench.client.request = request
+    task = asyncio.create_task(bench.load())
+    await telling.wait()
+    task.cancel()
+    await asyncio.sleep(0.05)
+    task.cancel()
+    assert await task is good
+    assert "Nothing was written" not in bench.text
+    assert await bench.status() == ("current" if good else "unknown")
+
+
+CTRL_C = """
+import asyncio, sys
+from pathlib import Path
+import httpx
+from myharmony.api.app import create_app
+from myharmony.loader import load
+folder = Path(sys.argv[1])
+
+async def main():
+    app = create_app(folder / "config.yaml", folder / "state.json", "s", [])
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t",
+                                 headers={"Authorization": "Bearer s"}) as client:
+        return await load(client, "harmony-550", sys.argv[2:], folder / "backups",
+                          say=lambda line: print(line, flush=True))
+
+print("RESULT", asyncio.run(main()))
+"""
+
+
+async def test_pressing_ctrl_c_three_times_while_writing(bench, tmp_path):
+    bench.set(slow_write=1.5)
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", CTRL_C, str(tmp_path), *bench.bridge,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    out = b""
+    try:
+        async with asyncio.timeout(20):
+            while b"Writing" not in out:
+                out += await process.stdout.readline()
+            for _ in range(3):
+                await asyncio.sleep(0.2)
+                process.send_signal(signal.SIGINT)
+            while len(out) < 100_000 and (line := await process.stdout.readline()):
+                out += line
+    finally:
+        if process.returncode is None:
+            process.kill()
+    text = out.decode()
+    assert "RESULT True" in text and "identical" in text
+    assert text.count("leave the remote connected") == 1
+    assert bench.get()["calls"] == NORMAL

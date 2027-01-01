@@ -158,3 +158,10 @@ def test_whole_frames_are_sent_three_times_per_press():
     assert bridge.signal("x", code)["pulses_us"][:4] == [100, -200, 300, -400]
     once = bridge.signal("x", nec(1))
     assert once["sections"] == {"intro_pulses": 68, "repeat_pulses": 4}
+
+
+@pytest.mark.parametrize("connected, says", [([], "No Harmony"), (["a", "b"], "2 Harmony")])
+def test_nothing_is_opened_unless_exactly_one_remote_is_connected(monkeypatch, connected, says):
+    monkeypatch.setattr(bridge, "_connected", lambda: connected)
+    with pytest.raises(bridge.Refused, match=says), bridge._remote():
+        pytest.fail("a remote was opened")
