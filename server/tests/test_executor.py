@@ -218,3 +218,111 @@ async def test_reload_waits_for_running_switch():
     new.global_buttons.pop("ActivityTV")
     r, _ = await asyncio.gather(ex.start_activity("watch_appletv"), ex.reload(new))
     assert r.ok and state.current_activity is None
+
+
+# ---- missing codes -------------------------------------------------------------
+
+
+async def test_missing_needed_codes_send_nothing():
+    _cfg, drv, state, ex = make(no_code={"avr.InputMediaPlayer", "tv.InputHdmi2"})
+    r = await ex.start_activity("watch_appletv")
+    assert not r.ok and r.sent == [] and sent(drv) == []
+    assert "tv.InputHdmi2" in r.error and "avr.InputMediaPlayer" in r.error
+    assert state.current_activity is None and state.get("avr").power == "off"
+
+
+async def test_missing_off_code_of_an_unused_device_is_only_a_warning():
+    _cfg, drv, state, ex = make(no_code={"ps5.PowerOff"})
+    state.set("ps5", power="unknown")
+    r = await ex.start_activity("watch_appletv")
+    assert r.ok and "ps5.PowerOff" not in sent(drv)
+    assert len(r.warnings) == 1 and r.warnings[0].startswith("ps5 was not turned off: ")
+    assert state.get("ps5").power == "unknown" and state.current_activity == "watch_appletv"
+
+
+async def test_all_off_and_fix_skip_a_missing_off_code():
+    _cfg, drv, state, ex = make(no_code={"ps5.PowerOff"})
+    await ex.start_activity("watch_appletv")
+    state.set("ps5", power="on")
+    fixed = await ex.fix()
+    assert fixed.ok and len(fixed.warnings) == 1
+    off = await ex.start_activity(None)
+    assert off.ok and len(off.warnings) == 1
+    assert sent(drv)[-1] == "avr.PowerOff" and state.get("ps5").power == "on"
+
+
+async def test_button_sequence_with_a_missing_code_sends_nothing():
+    cfg, drv, _state, ex = make(no_code={"avr.InputGame"})
+    cfg.activities["watch_appletv"].buttons["Red"] = [
+        CommandStep(device="avr", command="Mute"), CommandStep(device="avr", command="InputGame")]
+    await ex.start_activity("watch_appletv")
+    before = sent(drv)
+    r = await ex.press("Red")
+    assert not r.ok and "avr.InputGame" in r.error and sent(drv) == before
+
+
+async def test_holding_a_button_without_a_code_starts_nothing():
+    _cfg, drv, _state, ex = make(no_code={"avr.VolumeUp"}, supports_hold=True)
+    await ex.start_activity("watch_appletv")
+    r = await ex.button_down("VolumeUp")
+    assert not r.ok and "avr.VolumeUp" in r.error
+    assert not any(op == "hold_start" for op, _, _ in drv.calls) and ex._holds == {}
+
+
+# ---- hold keep-alive -------------------------------------------------------------
+
+
+def ups(drv):
+    return sent(drv).count("avr.VolumeUp")
+
+
+async def test_hold_ends_when_nobody_confirms_it():
+    _cfg, drv, _state, ex = make()
+    ex.repeat_interval_ms, ex.hold_timeout_ms = 20, 60
+    await ex.start_activity("watch_appletv")
+    await ex.button_down("VolumeUp")
+    await asyncio.sleep(0.2)
+    assert ex._holds == {} and 2 <= ups(drv) <= 4
+
+
+async def test_native_hold_ends_when_nobody_confirms_it():
+    _cfg, drv, _state, ex = make(supports_hold=True)
+    ex.hold_timeout_ms = 60
+    await ex.start_activity("watch_appletv")
+    drv.calls.clear()
+    await ex.button_down("VolumeUp")
+    await asyncio.sleep(0.15)
+    assert [op for op, _, _ in drv.calls] == ["hold_start", "hold_stop"]
+
+
+async def test_confirmed_hold_goes_on_until_the_safety_limit():
+    _cfg, drv, _state, ex = make(supports_hold=True)
+    ex.hold_timeout_ms, ex.max_hold_ms = 80, 300
+    await ex.start_activity("watch_appletv")
+    await ex.button_down("VolumeUp")
+    for _ in range(5):
+        await asyncio.sleep(0.04)
+        assert (await ex.button_hold("VolumeUp")).ok
+    assert "VolumeUp" in ex._holds  # 200 ms: well past the 80 ms timeout
+    for _ in range(5):
+        await asyncio.sleep(0.04)
+        await ex.button_hold("VolumeUp")
+    assert ex._holds == {} and drv.calls[-1][0] == "hold_stop"
+
+
+async def test_late_confirmation_does_not_restart_a_hold():
+    _cfg, drv, _state, ex = make(supports_hold=True)
+    await ex.start_activity("watch_appletv")
+    await ex.button_down("VolumeUp")
+    await ex.button_up("VolumeUp")
+    drv.calls.clear()
+    assert (await ex.button_hold("VolumeUp")).ok
+    assert drv.calls == [] and ex._holds == {}
+
+
+async def test_confirmation_does_not_wait_for_a_slow_send():
+    _cfg, _drv, _state, ex = make(delay_ms=300)
+    sending = asyncio.create_task(ex.start_activity("watch_appletv"))
+    await asyncio.sleep(0.02)
+    await asyncio.wait_for(ex.button_hold("VolumeUp"), 0.05)
+    sending.cancel()

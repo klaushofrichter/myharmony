@@ -9,7 +9,15 @@ command works.
 from __future__ import annotations
 
 from myharmony.buttons import BUTTONS, ROLE_BUTTONS
-from myharmony.config.model import OFF, CommandStep, Config, DelayStep, Step, WaitForStep
+from myharmony.config.model import (
+    OFF,
+    CommandStep,
+    Config,
+    DelayStep,
+    Step,
+    WaitForStep,
+    missing_codes,
+)
 from myharmony.engine.planner import plan_switch
 from myharmony.engine.router import repeats_while_held, resolve_button
 from myharmony.engine.state import DeviceState
@@ -110,6 +118,8 @@ def check_activities(config: Config) -> list[str]:
         if dev_id in with_input and (p.on or p.toggle) and p.warmup_ms == 0:
             warnings.append(f"{dev_id}: no warm-up time after power-on, so the input command "
                             "follows immediately and may be ignored (set power.warmup_ms)")
+        if dev_id in needed_by and (missing := missing_codes(dev)):
+            warnings.append(f"{dev_id}: no code yet for {', '.join(missing)}")
         if dev_id not in needed_by:
             warnings.append(f"{dev_id}: not used by any activity")
         if dev.power.toggle and not (dev.power.on and dev.power.off) and not dev.power.always_on:

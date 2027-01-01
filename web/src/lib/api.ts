@@ -76,7 +76,7 @@ export async function login(secret: string): Promise<boolean> {
 
 // ---- response shapes (server/src/myharmony/api/app.py) ----
 
-export interface RunResult { ok: boolean; sent: string[]; error: string | null }
+export interface RunResult { ok: boolean; sent: string[]; error: string | null; warnings?: string[] }
 export interface ActivityRef { id: string; name: string }
 export interface RemoteInfo {
   simulate: boolean;

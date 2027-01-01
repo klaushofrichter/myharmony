@@ -1,14 +1,18 @@
 // Press-and-hold for remote buttons.
 // Repeating buttons (volume, arrows, channel): "down" on touch, then exactly one "up" on the
-// first of release / cancel / finger leaving / app hidden; the server repeats in between and
-// stops by itself after 10 s if every "up" is lost. Other buttons: one "press" per tap,
+// first of release / cancel / finger leaving / app hidden. In between a "hold" every second tells
+// the server the finger is still down: it repeats, and stops by itself 2.5 s after the last
+// one (phone gone, "up" lost) and after 10 s in any case. Other buttons: one "press" per tap,
 // sent on release while still on the button.
 
-export type ButtonEvent = 'press' | 'down' | 'up';
+export type ButtonEvent = 'press' | 'down' | 'hold' | 'up';
+
+const CONFIRM_MS = 1000;
 
 export function bindButton(el: HTMLElement, name: string, repeats: boolean,
                            send: (event: ButtonEvent, name: string) => void): () => void {
   let holding = false;
+  let confirm: ReturnType<typeof setInterval> | undefined;
   let armed = false; // non-repeating: touched and not slid off yet
 
   const disabled = () => (el as HTMLButtonElement).disabled === true;
@@ -16,6 +20,7 @@ export function bindButton(el: HTMLElement, name: string, repeats: boolean,
   const release = () => {
     if (!holding) return;
     holding = false;
+    clearInterval(confirm);
     el.classList.remove('pressed');
     send('up', name);
   };
@@ -30,6 +35,7 @@ export function bindButton(el: HTMLElement, name: string, repeats: boolean,
       holding = true;
       el.classList.add('pressed');
       send('down', name);
+      confirm = setInterval(() => send('hold', name), CONFIRM_MS);
     } else {
       armed = true;
     }

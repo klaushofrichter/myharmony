@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bindButton } from '../src/lib/hold';
 
 function fire(el: EventTarget, type: string) {
@@ -62,6 +62,35 @@ describe('bindButton', () => {
     fire(el, 'pointerleave');
     fire(el, 'pointerup');
     expect(sent).toEqual([]);
+  });
+
+  describe('while held', () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('confirms every second until release', () => {
+      bindButton(el, 'VolumeUp', true, (e) => sent.push(e));
+      fire(el, 'pointerdown');
+      vi.advanceTimersByTime(2500);
+      fire(el, 'pointerup');
+      vi.advanceTimersByTime(5000);
+      expect(sent).toEqual(['down', 'hold', 'hold', 'up']);
+    });
+
+    it('stops confirming when the button goes away', () => {
+      const off = bindButton(el, 'VolumeUp', true, (e) => sent.push(e));
+      fire(el, 'pointerdown');
+      off();
+      vi.advanceTimersByTime(5000);
+      expect(sent).toEqual(['down', 'up']);
+    });
+
+    it('a normal button confirms nothing', () => {
+      bindButton(el, 'Mute', false, (e) => sent.push(e));
+      fire(el, 'pointerdown');
+      vi.advanceTimersByTime(5000);
+      expect(sent).toEqual([]);
+    });
   });
 
   it('unbind removes the listeners and releases a running hold', () => {

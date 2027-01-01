@@ -17,11 +17,28 @@ from myharmony.config.model import ConfigError
 from myharmony.config.store import load_config
 
 
+def _ir_link():
+    """The IR device from MYHARMONY_IR_URL and MYHARMONY_IR_TOKEN_FILE, or None."""
+    from myharmony.ir.link import IrLink
+
+    url = os.environ.get("MYHARMONY_IR_URL")
+    token_file = os.environ.get("MYHARMONY_IR_TOKEN_FILE")
+    if not url and not token_file:
+        return None
+    if not url or not token_file:
+        raise ValueError("set both MYHARMONY_IR_URL and MYHARMONY_IR_TOKEN_FILE, or neither")
+    try:
+        token = Path(token_file).expanduser().read_text().strip()
+    except OSError as e:
+        raise ValueError(f"cannot read MYHARMONY_IR_TOKEN_FILE: {e.strerror}") from None
+    return IrLink(url, token)
+
+
 def serve() -> int:
     import uvicorn
 
     from myharmony.api.app import create_app
-    from myharmony.drivers.fake import FakeDriver
+    from myharmony.drivers.esp_ir import EspIrDriver
 
     secret = os.environ.get("MYHARMONY_SECRET")
     if not secret:
@@ -30,12 +47,20 @@ def serve() -> int:
     simulate = os.environ.get("MYHARMONY_SIMULATE", "0") == "1"
     if simulate:
         print("SIMULATION MODE: commands are logged, nothing is sent to devices", file=sys.stderr)
+    try:
+        link = None if simulate else _ir_link()
+    except (OSError, ValueError) as e:
+        print(e, file=sys.stderr)
+        return 2
+    if simulate and os.environ.get("MYHARMONY_IR_URL"):
+        print("MYHARMONY_IR_URL is ignored in simulation mode", file=sys.stderr)
     host, _, port = os.environ.get("MYHARMONY_BIND", "127.0.0.1:8080").rpartition(":")
     app = create_app(
         Path(os.environ.get("MYHARMONY_CONFIG", "/data/config.yaml")),
         Path(os.environ.get("MYHARMONY_STATE", "/data/state.json")),
         secret,
-        drivers=[FakeDriver()],  # real drivers arrive in Plan 3b
+        drivers=[EspIrDriver(link)],
+        ir_link=link,
         cookie_secure=os.environ.get("MYHARMONY_COOKIE_SECURE", "1") == "1",
         simulate=simulate,
         web_dir=Path(os.environ["MYHARMONY_WEB_DIR"]) if os.environ.get("MYHARMONY_WEB_DIR") else None,

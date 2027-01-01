@@ -14,6 +14,7 @@ class PlannedStep(BaseModel):
     step: Step
     effect: dict[str, Any] = {}
     effect_device: str | None = None
+    optional: bool = False  # skipped with a warning when it can't be sent
 
 
 def _wanted(config: Config, target: str | None) -> dict[str, tuple[str, str | None]]:
@@ -38,9 +39,9 @@ def _assumed_power(always_on: bool, cur: DeviceState) -> str:
     return "on" if always_on else "off"
 
 
-def _cmd(dev_id: str, command: str, **effect) -> PlannedStep:
+def _cmd(dev_id: str, command: str, optional: bool = False, **effect) -> PlannedStep:
     return PlannedStep(step=CommandStep(device=dev_id, command=command),
-                       effect=effect, effect_device=dev_id)
+                       effect=effect, effect_device=dev_id, optional=optional)
 
 
 def _build(config: Config, states: dict[str, DeviceState], target: str | None,
@@ -82,9 +83,9 @@ def _build(config: Config, states: dict[str, DeviceState], target: str | None,
         if cur.power == "off" and not force:
             continue
         if dev.power.off:
-            plan.append(_cmd(dev_id, dev.power.off, power="off", input=None))
+            plan.append(_cmd(dev_id, dev.power.off, optional=True, power="off", input=None))
         elif dev.power.toggle and cur.power == "on" and not force:
-            plan.append(_cmd(dev_id, dev.power.toggle, power="off", input=None))
+            plan.append(_cmd(dev_id, dev.power.toggle, optional=True, power="off", input=None))
         # toggle-only and unknown: never guess, leave it alone
 
     if not force and include_extras:

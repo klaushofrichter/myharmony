@@ -47,7 +47,8 @@ async def test_tools_listed(server):
     names = {t.name for t in await server.list_tools()}
     assert names == {"describe_setup", "get_activity", "save_activity", "delete_activity",
                      "save_device", "set_global_button", "set_off_steps", "check", "history",
-                     "undo", "restore", "start_activity", "press_button"}
+                     "undo", "restore", "start_activity", "press_button", "learn_command",
+                     "import_codes", "test_command"}
     tools = {t.name: t for t in await server.list_tools()}
     assert tools["start_activity"].description.startswith("Controls real devices")
     assert tools["describe_setup"].annotations.read_only_hint is True

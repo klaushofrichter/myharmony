@@ -1,7 +1,7 @@
 import pytest
 from conftest import FIX
 
-from myharmony.config.model import CommandStep, DelayStep
+from myharmony.config.model import CommandStep, Config, DelayStep
 from myharmony.config.store import load_config
 from myharmony.engine.planner import plan_fix, plan_switch
 from myharmony.engine.state import DeviceState
@@ -99,3 +99,10 @@ def test_always_on_toggle_device_in_unknown_state_is_not_toggled(cfg):
     cfg.devices["appletv"].power.toggle = "PowerToggle"
     states = {"appletv": DeviceState(), **off("tv", "avr", "ps5")}
     assert not any(c.startswith("appletv.") for c in cmds(plan_switch(cfg, states, "watch_appletv")))
+
+
+def test_only_power_off_steps_are_optional(basic_raw):
+    cfg = Config.model_validate(basic_raw)
+    plan = plan_switch(cfg, {}, "watch_appletv")
+    optional = {f"{p.step.device}.{p.step.command}" for p in plan if p.optional}
+    assert optional == {"ps5.PowerOff"}

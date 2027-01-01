@@ -143,3 +143,14 @@ def test_check_data_shape(basic_raw):
     assert ps5["to_off"] == ["tv: PowerToggle", "avr: PowerOff", "ps5: PowerOff"]
     assert ps5["buttons"]["DirectionUp"] is None
     assert "Play PS5: arrows/Select do nothing (no navigation device)" in d["warnings"]
+
+
+def test_warns_about_missing_codes_of_used_devices_only(basic_raw):
+    for d in ("tv", "ps5"):
+        basic_raw["devices"][d]["drivers"] = ["esp_ir"]
+        basic_raw["devices"][d]["commands"] = {
+            k: {"esp_ir": {}} for k in basic_raw["devices"][d]["commands"]}
+    del basic_raw["activities"]["play_ps5"]
+    warnings = check_activities(cfg(basic_raw))
+    assert "tv: no code yet for PowerToggle, InputHdmi2, VolumeUp" in warnings
+    assert not any(w.startswith("ps5: no code") for w in warnings)

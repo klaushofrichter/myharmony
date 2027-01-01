@@ -7,6 +7,9 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
 
 from myharmony.buttons import BUTTONS, ROLE_BUTTONS
+from myharmony.ir import codes
+
+IR_DRIVER = "esp_ir"
 
 
 class ConfigError(ValueError):
@@ -76,6 +79,14 @@ class Device(_Model):
     commands: dict[str, dict[str, Any]] = {}
 
 
+def missing_codes(dev: Device) -> list[str]:
+    """Commands that would go out as IR but have no code yet."""
+    def preferred(mapping: dict[str, Any]) -> str | None:
+        return next((d for d in dev.drivers if d in mapping), None)
+    return [cmd for cmd, mapping in dev.commands.items()
+            if preferred(mapping) == IR_DRIVER and not mapping[IR_DRIVER]]
+
+
 class DeviceTarget(_Model):
     power: Literal["on", "off"] = "on"
     input: str | None = None
@@ -115,6 +126,10 @@ class Config(_Model):
                 if dev.drivers and not any(d in mapping for d in dev.drivers):
                     p.append(f"device '{dev_id}' command '{cmd}': no action for its drivers "
                              f"{dev.drivers}")
+                action = mapping.get(IR_DRIVER)
+                if action and (bad := codes.problem(action)
+                               if isinstance(action, dict) else "a code must be a mapping"):
+                    p.append(f"device '{dev_id}' command '{cmd}': {bad}")
             for field in ("on", "off", "toggle"):
                 cmd = getattr(dev.power, field)
                 if cmd is not None and cmd not in dev.commands:

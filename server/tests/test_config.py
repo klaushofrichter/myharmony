@@ -4,8 +4,8 @@ import pytest
 import yaml
 from conftest import FIX
 
-from myharmony.config.model import Config, ConfigError
-from myharmony.config.store import load_config, save_config
+from myharmony.config.model import Config, ConfigError, missing_codes
+from myharmony.config.store import load_config, save_config, validate_raw
 
 
 def write(tmp_path, raw):
@@ -104,3 +104,33 @@ def test_activity_id_off_is_reserved(tmp_path, basic_raw):
     basic_raw["activities"]["off"] = basic_raw["activities"]["play_ps5"]
     with pytest.raises(ConfigError, match=r"activity 'off': the id 'off' is reserved"):
         load_config(write(tmp_path, basic_raw))
+
+
+def ir_raw(basic_raw, action):
+    dev = basic_raw["devices"]["avr"]
+    dev["drivers"] = ["esp_ir"]
+    dev["commands"] = {k: {"esp_ir": {}} for k in dev["commands"]}
+    dev["commands"]["PowerOn"] = {"esp_ir": action}
+    return basic_raw
+
+
+def test_imported_setup_without_codes_loads_and_lists_them(basic_raw):
+    dev = Config.model_validate(ir_raw(basic_raw, {})).devices["avr"]
+    assert missing_codes(dev) == list(dev.commands)
+
+
+def test_missing_codes_follow_the_preferred_driver(basic_raw):
+    raw = ir_raw(basic_raw, {"protocol": "nec", "address": 4, "command": 8})
+    dev = raw["devices"]["avr"]
+    dev["drivers"] = ["fake", "esp_ir"]
+    dev["commands"]["Mute"] = {"fake": {}, "esp_ir": {}}
+    missing = missing_codes(Config.model_validate(raw).devices["avr"])
+    assert "Mute" not in missing and "PowerOn" not in missing and "PowerOff" in missing
+
+
+def test_bad_code_is_refused_without_its_values(basic_raw):
+    with pytest.raises(ConfigError) as e:
+        validate_raw(ir_raw(basic_raw, {"protocol": "nec", "address": 77}))
+    text = str(e.value)
+    assert "device 'avr' command 'PowerOn'" in text and "missing command" in text
+    assert "77" not in text

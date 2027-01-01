@@ -6,29 +6,30 @@ from test_executor import make
 
 from myharmony.config.model import Config
 from myharmony.drivers.base import DriverError, DriverRegistry
+from myharmony.drivers.fake import FakeDriver
 from myharmony.drivers.simulated import SimulatedDriver
 
 
-def test_fallback_resolves_any_configured_command(basic_raw):
+def test_simulation_resolves_any_configured_command(basic_raw):
     cfg = esp_only(basic_raw)
     sim = SimulatedDriver()
-    drv, action = DriverRegistry([], fallback=sim).resolve("avr", cfg.devices["avr"], "PowerOn")
-    assert drv is sim and action == {"code": "PowerOn-code"}
+    drv, action = DriverRegistry([], simulated=sim).resolve("avr", cfg.devices["avr"], "PowerOn")
+    assert drv is sim and action == {"protocol": "nec", "address": 1, "command": 0}
 
 
-def test_fallback_still_rejects_unknown_command(basic_raw):
+def test_simulation_still_rejects_unknown_command(basic_raw):
     cfg = esp_only(basic_raw)
     with pytest.raises(DriverError):
-        DriverRegistry([], fallback=SimulatedDriver()).resolve("avr", cfg.devices["avr"], "Nope")
+        DriverRegistry([], simulated=SimulatedDriver()).resolve("avr", cfg.devices["avr"], "Nope")
 
 
-def test_registered_driver_wins_over_fallback(basic_raw):
+def test_simulation_replaces_registered_drivers(basic_raw):
     cfg = Config.model_validate(basic_raw)
-    from myharmony.drivers.fake import FakeDriver
-    fake = FakeDriver()
-    drv, _ = DriverRegistry([fake], fallback=SimulatedDriver()).resolve(
-        "avr", cfg.devices["avr"], "PowerOn")
-    assert drv is fake
+    sim = SimulatedDriver()
+    reg = DriverRegistry([FakeDriver()], simulated=sim)
+    drv, _ = reg.resolve("avr", cfg.devices["avr"], "PowerOn")
+    assert drv is sim
+    assert reg.state_drivers(cfg.devices["avr"]) == []
 
 
 async def test_history_records_sends_and_failures():
@@ -77,7 +78,7 @@ async def test_simulation_satisfies_wait_for_without_state_driver(basic_raw):
     cfg = esp_only(basic_raw)
     for d in cfg.devices.values():
         d.power.warmup_ms = 0
-    ex = Executor(cfg, DriverRegistry([], fallback=SimulatedDriver()), StateStore(None))
+    ex = Executor(cfg, DriverRegistry([], simulated=SimulatedDriver()), StateStore(None))
     t0 = time.monotonic()
     result = await ex.start_activity("watch_appletv")
     assert result.ok, result.error

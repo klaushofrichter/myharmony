@@ -49,4 +49,26 @@ describe('orderedSender', () => {
     await send('up', 'VolumeUp');
     expect(started).toEqual(['VolumeUp:down', 'VolumeUp:up']);
   });
+
+  it('drops a "hold" while the previous request is unanswered, never the "up"', async () => {
+    const started: string[] = [];
+    const gate = deferred();
+    const send = orderedSender(async (event) => { started.push(event); await gate.promise; });
+    send('down', 'VolumeUp');
+    send('hold', 'VolumeUp');
+    send('hold', 'VolumeUp');
+    send('up', 'VolumeUp');
+    gate.resolve();
+    await tick();
+    expect(started).toEqual(['down', 'up']);
+  });
+
+  it('sends a "hold" when nothing is waiting', async () => {
+    const started: string[] = [];
+    const send = orderedSender(async (event) => { started.push(event); });
+    await send('down', 'VolumeUp');
+    await tick();
+    await send('hold', 'VolumeUp');
+    expect(started).toEqual(['down', 'hold']);
+  });
 });

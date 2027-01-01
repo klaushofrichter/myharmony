@@ -16,8 +16,8 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from myharmony.config.model import OFF, Config, DelayStep, WaitForStep
-from myharmony.drivers.base import Driver, DriverError, DriverRegistry
+from myharmony.config.model import OFF, CommandStep, Config, DelayStep, WaitForStep
+from myharmony.drivers.base import Driver, DriverError, DriverRegistry, MissingCode
 from myharmony.engine.planner import PlannedStep, plan_fix, plan_switch
 from myharmony.engine.router import repeats_while_held, resolve_button
 from myharmony.engine.state import StateStore
@@ -30,6 +30,7 @@ class RunResult(BaseModel):
     ok: bool
     sent: list[str] = []
     error: str | None = None
+    warnings: list[str] = []
 
 
 class SendRecord(BaseModel):
@@ -56,17 +57,20 @@ class _Hold:
     action: dict[str, Any]
     native: bool
     started: float
+    confirmed: float  # when the button was last known to be held
     task: asyncio.Task | None = None
 
 
 class Executor:
     def __init__(self, config: Config, registry: DriverRegistry, state: StateStore,
-                 repeat_interval_ms: int = 150, max_hold_ms: int = 10000):
+                 repeat_interval_ms: int = 150, max_hold_ms: int = 10000,
+                 hold_timeout_ms: int = 2500):
         self.config = config
         self.registry = registry
         self.state = state
         self.repeat_interval_ms = repeat_interval_ms
         self.max_hold_ms = max_hold_ms
+        self.hold_timeout_ms = hold_timeout_ms
         self._lock = asyncio.Lock()
         self._holds: dict[str, _Hold] = {}
         self.history: deque[SendRecord] = deque(maxlen=HISTORY_SIZE)
@@ -96,6 +100,11 @@ class Executor:
         async with self._lock:
             return await self._press_locked(button)
 
+    async def send_command(self, device: str, command: str) -> RunResult:
+        """One command of one device, once: for trying it out. Changes no state."""
+        async with self._lock:
+            return await self._run([PlannedStep(step=CommandStep(device=device, command=command))])
+
     async def button_down(self, button: str) -> RunResult:
         async with self._lock:
             await self._stop_hold_locked(button)  # a repeated "down" restarts the hold
@@ -105,10 +114,10 @@ class Executor:
             step = resolved[0]
             sent: list[str] = []
             try:
-                drv, action = self.registry.resolve(
-                    step.device, self.config.devices[step.device], step.command)
+                drv, action = self._resolve(step)
+                now = time.monotonic()
                 hold = _Hold(step.device, step.command, drv, action, native=False,
-                             started=time.monotonic())
+                             started=now, confirmed=now)
                 if await drv.hold_start(step.device, action, command=step.command):
                     hold.native = True
                 else:
@@ -119,6 +128,14 @@ class Executor:
             hold.task = asyncio.create_task(self._hold_loop(button, hold))
             self._holds[button] = hold
             return RunResult(ok=True, sent=sent)
+
+    async def button_hold(self, button: str) -> RunResult:
+        """"Still held": without this every hold_timeout_ms the hold ends, in case the phone
+        went away. Takes no lock, so a slow send can't delay it; never starts a hold."""
+        hold = self._holds.get(button)
+        if hold is not None:
+            hold.confirmed = time.monotonic()
+        return RunResult(ok=True)
 
     async def button_up(self, button: str) -> RunResult:
         async with self._lock:
@@ -163,19 +180,22 @@ class Executor:
         self.state.save()
         return result
 
+    def _hold_ends(self, hold: _Hold) -> float:
+        return min(hold.started + self.max_hold_ms / 1000,
+                   hold.confirmed + self.hold_timeout_ms / 1000)
+
     async def _hold_loop(self, button: str, hold: _Hold) -> None:
         try:
             while True:
                 delay = self.repeat_interval_ms / 1000
-                if hold.native:  # nothing to repeat: just wake for the safety limit
-                    elapsed = time.monotonic() - hold.started
-                    delay = max(self.max_hold_ms / 1000 - elapsed, 0.001)
+                if hold.native:  # nothing to repeat: just wake when it may have to end
+                    delay = max(self._hold_ends(hold) - time.monotonic(), 0.001)
                 await asyncio.sleep(delay)
                 async with self._lock:
                     if self._holds.get(button) is not hold:
                         return  # replaced or released meanwhile
-                    if (time.monotonic() - hold.started) * 1000 >= self.max_hold_ms:
-                        await self._stop_hold_locked(button)  # safety limit: lost release
+                    if time.monotonic() >= self._hold_ends(hold):  # the release got lost
+                        await self._stop_hold_locked(button)
                         return
                     if not hold.native:
                         await self._send(hold.driver, hold.device, hold.action, hold.command)
@@ -202,8 +222,35 @@ class Executor:
         if failure is not None:
             raise failure
 
+    def _resolve(self, step: CommandStep) -> tuple[Driver, dict[str, Any]]:
+        """The driver and action for a command; DriverError if it can't be sent as configured."""
+        drv, action = self.registry.resolve(
+            step.device, self.config.devices[step.device], step.command)
+        if p := drv.problem(step.device, action, command=step.command):
+            raise DriverError(p) if action else MissingCode(p)
+        return drv, action
+
+    def _check(self, plan: list[PlannedStep]) -> tuple[list[PlannedStep], list[str], list[str]]:
+        """Before anything is sent: (steps to run, problems, warnings)."""
+        run, problems, warnings = [], [], []
+        for planned in plan:
+            if isinstance(planned.step, CommandStep):
+                try:
+                    self._resolve(planned.step)
+                except DriverError as e:
+                    if planned.optional and isinstance(e, MissingCode):
+                        warnings.append(f"{planned.step.device} was not turned off: {e}")
+                    else:
+                        problems.append(str(e))
+                    continue
+            run.append(planned)
+        return run, list(dict.fromkeys(problems)), warnings
+
     async def _run(self, plan: list[PlannedStep]) -> RunResult:
         sent: list[str] = []
+        plan, problems, warnings = self._check(plan)
+        if problems:
+            return RunResult(ok=False, error="; ".join(problems), warnings=warnings)
         try:
             for planned in plan:
                 step = planned.step
@@ -212,16 +259,15 @@ class Executor:
                 elif isinstance(step, WaitForStep):
                     await self._wait_for(step)
                 else:
-                    dev = self.config.devices[step.device]
-                    drv, action = self.registry.resolve(step.device, dev, step.command)
+                    drv, action = self._resolve(step)
                     for _ in range(step.repeat):
                         await self._send(drv, step.device, action, step.command)
                         sent.append(f"{step.device}.{step.command}")
                     if planned.effect_device is not None:
                         self.state.set(planned.effect_device, source="assumed", **planned.effect)
         except (DriverError, _Abort) as e:
-            return RunResult(ok=False, sent=sent, error=str(e))
-        return RunResult(ok=True, sent=sent)
+            return RunResult(ok=False, sent=sent, error=str(e), warnings=warnings)
+        return RunResult(ok=True, sent=sent, warnings=warnings)
 
     async def _wait_for(self, step: WaitForStep) -> None:
         deadline = time.monotonic() + step.timeout_ms / 1000

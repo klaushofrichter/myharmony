@@ -1,6 +1,6 @@
 from conftest import FIX
 
-from myharmony.config.edit import summarize
+from myharmony.config.edit import summarize, yaml_diff
 from myharmony.config.store import load_config, validate_raw
 
 
@@ -62,3 +62,22 @@ def test_summary_off_steps():
     def edit(raw):
         raw["off_steps"] = [{"delay_ms": 100}]
     assert summarize(base(), changed(edit)) == "off steps changed"
+
+
+def with_code(command):
+    def change(raw):
+        raw["devices"]["tv"]["drivers"].append("esp_ir")
+        raw["devices"]["tv"]["commands"]["VolumeUp"]["esp_ir"] = command
+    return changed(change)
+
+
+def test_diff_shows_that_a_code_changed_but_not_the_code():
+    diff = yaml_diff(with_code({"protocol": "nec", "address": 4, "command": 8}),
+                     with_code({"protocol": "nec", "address": 4, "command": 9}))
+    assert diff.count("<nec code ") == 2
+    assert "address" not in diff and "protocol" not in diff
+
+
+def test_diff_of_a_first_code():
+    diff = yaml_diff(with_code({}), with_code({"protocol": "nec", "address": 4, "command": 8}))
+    assert "-        esp_ir: {}" in diff and "+        esp_ir: <nec code " in diff

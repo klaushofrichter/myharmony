@@ -17,6 +17,15 @@ test('starting an activity highlights it and shows in the log', async ({ page })
   await expect(page.getByTestId('send-log')).toContainText('avr: InputMediaPlayer');
 });
 
+test('a device that could not be turned off is named', async ({ page }) => {
+  await login(page);
+  await page.route('**/api/activities/off/start', (route) => route.fulfill({
+    json: { ok: true, sent: [], error: null,
+            warnings: ['tv was not turned off: no code yet for tv.PowerOff'] } }));
+  await page.getByRole('button', { name: 'Off', exact: true }).click();
+  await expect(page.locator('.toast')).toContainText('tv was not turned off');
+});
+
 test('holding Vol + repeats until release', async ({ page }) => {
   await login(page);
   await startActivity(page, 'Watch Apple TV');
@@ -32,6 +41,23 @@ test('holding Vol + repeats until release', async ({ page }) => {
   await page.waitForTimeout(1000);
   const later = (await sent(page)).filter((s) => s === 'avr: VolumeUp').length;
   expect(later).toBe(afterRelease);
+});
+
+test('a long hold goes on as long as the finger is down', async ({ page }) => {
+  await login(page);
+  await startActivity(page, 'Watch Apple TV');
+  const count = async () => (await sent(page)).filter((s) => s === 'avr: VolumeUp').length;
+  await page.locator('[data-button="VolumeUp"]').hover();
+  await page.mouse.down();
+  await page.waitForTimeout(3200); // longer than the server waits for a confirmation
+  const late = await count();
+  await page.waitForTimeout(800);
+  expect(await count()).toBeGreaterThan(late);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const released = await count();
+  await page.waitForTimeout(600);
+  expect(await count()).toBe(released);
 });
 
 test('a tap is one press', async ({ page }) => {

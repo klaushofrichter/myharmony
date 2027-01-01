@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 from collections.abc import Iterable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
@@ -13,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 
 from myharmony.api.edit_routes import add_edit_routes, replace_with, write_params
+from myharmony.api.ir_routes import add_ir_routes
 from myharmony.buttons import BUTTONS
 from myharmony.config.edit import WriteResult
 from myharmony.config.history import History
@@ -24,6 +26,7 @@ from myharmony.drivers.simulated import SimulatedDriver
 from myharmony.engine.executor import Executor, RunResult
 from myharmony.engine.state import StateStore
 from myharmony.importer.harmony import ImportReport, import_harmony
+from myharmony.ir.link import IrLink
 from myharmony.simulate import button_actions, check_data
 
 COOKIE = "mh_session"
@@ -58,7 +61,7 @@ class Login(BaseModel):
 
 
 class ButtonEvent(BaseModel):
-    event: Literal["press", "down", "up"] = "press"
+    event: Literal["press", "down", "hold", "up"] = "press"
 
 
 def _same(a: str, b: str) -> bool:
@@ -72,12 +75,14 @@ def session_value(secret: str) -> str:
 
 def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterable[Driver],
                *, cookie_secure: bool = False, simulate: bool = False,
-               web_dir: Path | None = None) -> FastAPI:
+               web_dir: Path | None = None,
+               ir_link: IrLink | None = None) -> FastAPI:
     """simulate=True: every configured command succeeds without hardware (SimulatedDriver).
-    web_dir: the built web app, served without login (the API keeps its auth)."""
+    web_dir: the built web app, served without login (the API keeps its auth).
+    ir_link: the IR device's connection, kept open while the app runs."""
     config_path, state_path = Path(config_path), Path(state_path)
     config = load_config(config_path) if config_path.exists() else Config(devices={})
-    registry = DriverRegistry(drivers, fallback=SimulatedDriver() if simulate else None)
+    registry = DriverRegistry(drivers, simulated=SimulatedDriver() if simulate else None)
     executor = Executor(config, registry, StateStore.load(state_path))
     history = History(config_path.with_name(config_path.name + ".history"))
     service = ConfigService(config_path, executor, history)
@@ -92,7 +97,17 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
             return
         raise HTTPException(status_code=401, detail="login required")
 
-    app = FastAPI(title="myharmony")
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if ir_link is not None:
+            await ir_link.start()
+        try:
+            yield
+        finally:
+            if ir_link is not None:
+                await ir_link.stop()
+
+    app = FastAPI(title="myharmony", lifespan=lifespan)
 
     @app.exception_handler(EditError)
     async def edit_error(request: Request, e: EditError):
@@ -143,6 +158,8 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
         event = body.event if body else "press"
         if event == "down":
             return await executor.button_down(name)
+        if event == "hold":
+            return await executor.button_hold(name)
         if event == "up":
             return await executor.button_up(name)
         return await executor.press(name)
@@ -160,6 +177,10 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
         return {"simulate": simulate, "current": current,
                 "activities": [{"id": k, "name": a.name} for k, a in cfg.activities.items()],
                 "buttons": buttons}
+
+    @app.get("/api/ir", dependencies=auth)
+    async def ir_status():
+        return ir_link.status() if ir_link is not None else {"configured": False}
 
     @app.get("/api/check", dependencies=auth)
     async def check():
@@ -201,6 +222,7 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
         return report
 
     add_edit_routes(app, service, auth)
+    add_ir_routes(app, service, ir_link, auth)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "DELETE"])
     async def api_not_found(rest: str):
