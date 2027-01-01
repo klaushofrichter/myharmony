@@ -149,3 +149,103 @@ test('switching to Customize during a hold ends the hold', async ({ page }) => {
   expect((await sent(page)).length).toBe(after);
   await page.mouse.up();
 });
+
+const lcd = (page: Page) => page.getByTestId('remote-screen');
+
+test('names and entries of the screen', async ({ page }) => {
+  await customize(page);
+  await page.getByLabel('Activity', { exact: true }).selectOption('play_ps5');
+  await lcd(page).click({ position: { x: 20, y: 8 } });
+  await editor(page).getByLabel('Short name').fill('PlayStation');
+  await expect(editor(page)).toContainText('11 of 9: will be cut');
+  await editor(page).getByLabel('Short name').fill('PS5');
+  await expect(editor(page)).toContainText('3 of 9');
+  for (const [n, label, command] of [[1, 'Game', 'InputGame'], [2, 'Sound off', 'Mute']] as const) {
+    await editor(page).getByRole('button', { name: 'Add an entry' }).click();
+    const entry = editor(page).getByRole('group', { name: `Entry ${n}` });
+    await entry.getByLabel('Label').fill(label);
+    await entry.getByRole('button', { name: 'Add a command' }).click();
+    await entry.getByLabel('Device of step 1').selectOption('avr');
+    await entry.getByLabel('Command of step 1').selectOption(command);
+  }
+  await editor(page).getByRole('button', { name: 'Move entry 2 up' }).click();
+  await save(page);
+  await expect(lcd(page)).toContainText('PS5');
+  await expect(lcd(page).getByRole('button')).toHaveText(['Sound off', 'Game']);
+  await editor(page).getByRole('button', { name: 'Remove entry 2' }).click();
+  await save(page);
+  await expect(lcd(page).getByRole('button')).toHaveText(['Sound off']);
+  const button = editor(page).getByRole('button', { name: 'Save', exact: true });
+  await expect(button).toBeDisabled(); // nothing is unsaved any more
+  await editor(page).getByLabel('Name', { exact: true }).fill('Play PS5 '); // saved without the space: no change
+  await save(page);
+  await expect(editor(page).getByLabel('Name', { exact: true })).toHaveValue('Play PS5');
+  await expect(button).toBeDisabled();
+  await page.getByRole('radio', { name: 'Use' }).click();
+  await startOnScreen(page, 'PS5');
+  const before = (await sent(page)).length;
+  await key(page, 'screen-1').click();
+  await expect.poll(async () => (await sent(page)).slice(before)).toEqual(['avr: Mute']);
+});
+
+async function startOnScreen(page: Page, name: string) {
+  const entry = lcd(page).getByRole('button', { name, exact: true });
+  if (!await entry.isVisible()) await key(page, 'activities').click();
+  await entry.click();
+  await expect(lcd(page)).not.toContainText('Starting');
+  await expect.poll(async () => (await (await page.request.get('/api/state')).json()).current_activity).toBe('play_ps5');
+  await expect(lcd(page).locator('p')).toHaveText(name);
+}
+
+test('a silver key opens the screen editor; empty labels cannot be saved', async ({ page }) => {
+  await customize(page);
+  await key(page, 'screen-2').click();
+  await editor(page).getByRole('button', { name: 'Add an entry' }).click();
+  await expect(editor(page).getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await editor(page).getByLabel('Label').last().fill('x');
+  await expect(editor(page).getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+  await editor(page).getByLabel('Name', { exact: true }).fill('');
+  await expect(editor(page).getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+});
+
+test('which activities the remote has, and their order', async ({ page }) => {
+  await customize(page);
+  await page.getByLabel('Activity', { exact: true }).selectOption('');
+  await expect(lcd(page).getByRole('button')).toHaveText(['Watch App…', 'Play PS5', 'Movies']);
+  await editor(page).getByRole('button', { name: 'Move Movie Night with Friends up' }).click();
+  await editor(page).getByRole('button', { name: 'Remove Watch Apple TV' }).click();
+  await save(page);
+  await expect(lcd(page).getByRole('button')).toHaveText(['Movies', 'Play PS5']);
+  await page.getByRole('radio', { name: 'Use' }).click();
+  await expect(page.getByTestId('remote-screen')).toBeVisible();
+  const r = (await (await page.request.get('/api/remotes')).json()).remotes[0];
+  expect(r.activities).toEqual(['movie_night', 'play_ps5']);
+  await page.getByRole('radio', { name: 'Customize' }).click();
+  await page.getByLabel('Activity', { exact: true }).selectOption('');
+  await editor(page).getByRole('button', { name: 'Add Watch Apple TV' }).click();
+  await editor(page).getByRole('button', { name: 'Use all activities' }).click();
+  await expect(lcd(page).getByRole('button')).toHaveText(['Watch App…', 'Play PS5', 'Movies']);
+});
+
+test('a remote without a screen edits the names in the same place', async ({ page }) => {
+  await customize(page, 'Smart Control');
+  await page.getByLabel('Activity', { exact: true }).selectOption('play_ps5');
+  await page.getByRole('button', { name: 'Name' }).click();
+  await expect(editor(page).getByRole('button', { name: 'Add an entry' })).toHaveCount(0);
+  await editor(page).getByLabel('Name', { exact: true }).fill('PlayStation');
+  await save(page);
+  await expect(page.getByLabel('Activity', { exact: true })).toContainText('PlayStation');
+});
+
+test('a conflict keeps the typed names', async ({ page }) => {
+  await customize(page);
+  await page.getByLabel('Activity', { exact: true }).selectOption('play_ps5');
+  await key(page, 'screen-1').click();
+  await editor(page).getByLabel('Short name').fill('Mine');
+  await page.request.patch('/api/activities/play_ps5', { data: { short_name: 'Theirs' } });
+  await save(page);
+  await expect(editor(page).getByRole('alert')).toContainText('changed elsewhere');
+  await expect(editor(page).getByLabel('Short name')).toHaveValue('Mine');
+  await editor(page).getByRole('button', { name: 'Load the new version' }).click();
+  await expect(editor(page).getByLabel('Short name')).toHaveValue('Theirs');
+});
