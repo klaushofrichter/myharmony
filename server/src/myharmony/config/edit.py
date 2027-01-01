@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import difflib
 import hashlib
+import json
 
 from pydantic import BaseModel
 
-from myharmony.config.model import Activity, Config, DelayStep
+from myharmony.config.model import IR_DRIVER, Activity, Config, DelayStep
 from myharmony.config.store import dump_config_yaml
+from myharmony.ir import codes
 
 
 class WriteResult(BaseModel):
@@ -26,7 +28,19 @@ def revision(config: Config) -> str:
     return hashlib.sha256(dump_config_yaml(config).encode()).hexdigest()[:16]
 
 
+def _without_codes(config: Config) -> Config:
+    """IR codes as a short name: enough to see that one changed, without the code itself."""
+    copy = config.model_copy(deep=True)
+    for dev in copy.devices.values():
+        for mapping in dev.commands.values():
+            if action := mapping.get(IR_DRIVER):
+                mark = hashlib.sha256(json.dumps(action, sort_keys=True).encode()).hexdigest()[:4]
+                mapping[IR_DRIVER] = f"<{codes.label(action)} code {mark}>"
+    return copy
+
+
 def yaml_diff(before: Config, after: Config) -> str:
+    before, after = _without_codes(before), _without_codes(after)
     return "".join(difflib.unified_diff(
         dump_config_yaml(before).splitlines(keepends=True),
         dump_config_yaml(after).splitlines(keepends=True),

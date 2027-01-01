@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from myharmony.buttons import BUTTONS, ROLE_BUTTONS
 from myharmony.config.edit import WriteResult, device_uses, devices_used
-from myharmony.config.model import Activity, Config, Device
+from myharmony.config.model import Activity, Config, Device, missing_codes
 from myharmony.config.service import Change, ConfigService, EditError
 from myharmony.config.store import dump_config_yaml
 from myharmony.ids import ID_PATTERN
@@ -141,6 +141,7 @@ def add_edit_routes(app: FastAPI, service: ConfigService, auth: list) -> None:
         dev = cfg.devices[dev_id]
         return {"id": dev_id, "name": dev.name, "drivers": dev.drivers,
                 "inputs": list(dev.inputs), "commands": list(dev.commands),
+                "missing_codes": missing_codes(dev),
                 "power": dev.power.model_dump(),
                 "used_by": [a for a, act in cfg.activities.items() if dev_id in devices_used(act)]}
 

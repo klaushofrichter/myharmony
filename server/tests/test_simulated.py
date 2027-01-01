@@ -14,7 +14,7 @@ def test_simulation_resolves_any_configured_command(basic_raw):
     cfg = esp_only(basic_raw)
     sim = SimulatedDriver()
     drv, action = DriverRegistry([], simulated=sim).resolve("avr", cfg.devices["avr"], "PowerOn")
-    assert drv is sim and action == {"code": "PowerOn-code"}
+    assert drv is sim and action == {"protocol": "nec", "address": 1, "command": 0}
 
 
 def test_simulation_still_rejects_unknown_command(basic_raw):

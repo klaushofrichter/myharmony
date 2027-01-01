@@ -359,3 +359,28 @@ async def test_if_match_accepts_quoted_and_weak_forms(client):
                                headers={"If-Match": form})
         assert r.status_code == 200, (form, r.text)
         rev = r.json()["revision"]
+
+
+CODE = {"protocol": "nec", "address": 4, "command": 8}
+
+
+async def test_codes_stay_out_of_every_write_result(client):
+    def clean(r):
+        assert r.status_code == 200, r.text
+        assert "address" not in r.text and "protocol" not in r.text
+        return r.json()
+    for command in (CODE, CODE | {"command": 9}):
+        body = {"drivers": ["fake", "esp_ir"], "commands": {"Extra": {"esp_ir": command}}}
+        assert "<nec code" in clean(await client.patch("/api/devices/tv", json=body))["diff"]
+    assert "<nec code" in clean(await client.post("/api/history/undo"))["diff"]
+    first = (await history(client))[-1]["seq"]
+    assert "<nec code" in clean(await client.post(f"/api/history/{first}/restore"))["diff"]
+
+
+async def test_full_setup_keeps_the_codes_and_devices_list_missing_ones(client):
+    body = {"drivers": ["fake", "esp_ir"],
+            "commands": {"Extra": {"esp_ir": CODE}, "Later": {"esp_ir": {}}}}
+    assert (await client.patch("/api/devices/tv", json=body)).status_code == 200
+    assert "address: 4" in (await client.get("/api/config")).text
+    devices = {d["id"]: d for d in (await client.get("/api/devices")).json()["devices"]}
+    assert devices["tv"]["missing_codes"] == ["Later"] and devices["avr"]["missing_codes"] == []

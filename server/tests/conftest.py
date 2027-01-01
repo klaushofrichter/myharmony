@@ -17,5 +17,6 @@ def esp_only(raw: dict) -> Config:
     """The basic config as a hardware user would have it: IR codes, no fake driver."""
     for dev in raw["devices"].values():
         dev["drivers"] = ["esp_ir"]
-        dev["commands"] = {k: {"esp_ir": {"code": f"{k}-code"}} for k in dev["commands"]}
+        dev["commands"] = {k: {"esp_ir": {"protocol": "nec", "address": 1, "command": i}}
+                           for i, k in enumerate(dev["commands"])}
     return Config.model_validate(raw)
