@@ -17,6 +17,7 @@ import sys
 import tempfile
 from collections.abc import Callable
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -278,6 +279,8 @@ async def load(client: httpx.AsyncClient, remote_id: str, bridge: list[str], bac
     async def job() -> bool:
         remote = _remote(remote_id)
         export = await _api(client, "GET", f"/api/remotes/{remote.id}/export")
+        if not export["activities"]:
+            raise Stop(f"The setup has no activities for the {remote.name}.")
         run = _Bridge(bridge, say)
         say(f"For the {remote.name}: "
             + ", ".join(a["label"] for a in export["activities"]))
@@ -343,12 +346,15 @@ def main() -> None:
     except OSError as e:
         parser.exit(2, f"load-remote: cannot read MYHARMONY_SECRET_FILE: {e.strerror}\n")
 
+    say = partial(print, flush=True)  # in order with the bridge's progress
+
     async def run() -> bool:
         async with httpx.AsyncClient(base_url=url, timeout=30,
                                      headers={"Authorization": f"Bearer {secret}"}) as client:
             if args.restore:
-                return await restore(client, args.remote, args.restore, bridge_command(), BACKUPS)
-            return await load(client, args.remote, bridge_command(), BACKUPS, args.dry_run)
+                return await restore(client, args.remote, args.restore, bridge_command(), BACKUPS,
+                                     say)
+            return await load(client, args.remote, bridge_command(), BACKUPS, args.dry_run, say)
     try:
         ok = asyncio.run(run())
     except KeyboardInterrupt:

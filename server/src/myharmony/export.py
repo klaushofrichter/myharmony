@@ -139,6 +139,10 @@ def export(config: Config, remote: Remote) -> dict:
     activities = [made.activity(a, config.activities[a], remote)
                   for a in activities_of(config, remote.id)]
     devices = [made.device(d, dev) for d, dev in config.devices.items() if d in made.used]
+    devices = [d for d in devices if d["commands"]]  # such as a PS5, which has no infrared
+    there = {d["id"] for d in devices}
+    for act in activities:
+        act["devices"] = {d: t for d, t in act["devices"].items() if d in there}
     for button in config.global_buttons:
         made.leave_out(f"Every activity: {button}",
                         "the remote starts activities and turns off with its own keys")

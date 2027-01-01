@@ -222,3 +222,9 @@ async def test_unknown_remotes(bench):
         assert await load(bench.client, remote_id, bench.bridge, bench.backups,
                           say=bench.lines.append) is False
         assert remote_id in bench.text or "cannot be loaded" in bench.text
+
+
+async def test_a_setup_without_activities_is_not_loaded(bench):
+    await bench.client.patch("/api/remotes/harmony-550", json={"activities": []})
+    assert await bench.load() is False
+    assert "no activities" in bench.text and bench.get()["calls"] == []

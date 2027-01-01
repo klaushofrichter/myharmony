@@ -168,3 +168,11 @@ def test_another_order_of_activities_is_a_change(raw):
 def test_what_is_remembered_holds_no_codes(raw):
     text = json.dumps(loaded(made(raw)).model_dump())
     assert "9000" not in text and "nec" not in text
+
+
+def test_a_device_the_remote_can_send_nothing_to_is_not_on_it(raw):
+    result = made(raw)
+    assert "ps5" not in {d["id"] for d in result["devices"]}
+    assert "ps5" not in activity(result, "play_ps5")["devices"]
+    assert "device:ps5" not in result["parts"]
+    assert "PlayStation 5: turning on" in left(result)  # but said
