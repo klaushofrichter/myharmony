@@ -23,7 +23,8 @@ remote, or taking codes from a public collection.
 
 Harmony remote radio, Bluetooth keyboard, standalone mode when the server is
 down, the T-Embed's screen, knob and battery, Denon/LG/PS5 network control,
-cluster deployment, a learning screen in the web app. The firmware must leave room
+cluster deployment, a learning screen in the web app (its only change here is the hold
+keep-alive). The firmware must leave room
 for the radio, Bluetooth and standalone mode, but contains no code for them.
 
 ## Anti-goals
@@ -58,7 +59,8 @@ for the radio, Bluetooth and standalone mode, but contains no code for them.
   peripheral power GPIO 15 (must be high). nRF24L01+ answers on SPI
   (SCK 11, MISO 10, MOSI 9, CS 44, CE 43).
 - AtomS3 Lite: ESP32-S3, 8 MB flash, no PSRAM; IR Unit send GPIO 2, receive GPIO 1;
-  built-in LED GPIO 4.
+  GPIO 4 is the Atom's built-in **infrared** LED (not a status light). It was weaker in
+  the bench test (9/10), so the firmware holds it off.
 - The ESP32's RMT peripheral sent and received NEC frames between the boards:
   10/10 in each direction. Range across the room is unknown.
 - A sender also receives its own signal.
@@ -71,8 +73,10 @@ for the radio, Bluetooth and standalone mode, but contains no code for them.
 - One source tree; `boards.h` holds pins per board, chosen at build time. Partition
   table with two app slots, so an update can be rolled back.
 - **Link.** WebSocket server on port 80, path `/ws`, JSON text messages; the
-  myharmony server connects out to it. The token is checked in the HTTP upgrade
-  (`Authorization: Bearer`). One client at a time; a new valid client replaces the
+  myharmony server connects out to it. The token is in the upgrade request
+  (`Authorization: Bearer`). The core's server cannot refuse before the upgrade, so a
+  wrong token is accepted and closed at once, before any message is handled and
+  without disturbing the current client. One client at a time; a new valid client replaces the
   old one. Both sides ping every 5 s; 15 s of silence closes the link.
 - **Messages.** Each request has an `id`; each gets one reply with the same `id` and
   `ok`, or `error` (a short code) and `message`. Unknown types are an error, and
@@ -128,9 +132,23 @@ for the radio, Bluetooth and standalone mode, but contains no code for them.
   `esp_ir: {protocol: raw, carrier: 38000, intro: [...], repeat: [...]}`. The setup is
   refused (422) when a non-empty action is not a valid code. An empty `{}` stays
   valid and means "no code yet"; that is what the import produces.
-- **Missing codes.** Before an activity sends anything, every command in its plan is
-  checked. If codes are missing nothing is sent, and the error lists them.
-  `check` and `GET /api/devices` report them too.
+- **Missing codes.** Before an activity, `fix`, "all off" or a multi-step button sends
+  anything, every command in its plan is checked. My call:
+  - A missing code for something the activity needs (power on, input, on_start and
+    button steps): nothing is sent, and the error lists what is missing.
+  - A missing **power-off** code for a device the activity does not use: that step is
+    skipped and the result carries a warning. Otherwise one legacy device without codes
+    would block every activity, because the planner also turns off devices whose state
+    is unknown. The skipped device's state stays unknown.
+  - `check` and `GET /api/devices` report missing codes too.
+- **Hold keep-alive.** If the phone drops off the Wi-Fi, its "released" never arrives.
+  So the web app confirms a held button every second, and the server stops a hold after
+  2.5 s without confirmation. This covers native and repeated holds; the 10 s limits stay.
+- **Codes stay out of change reports.** The `diff` in every write result shows a code as
+  its format name only (`esp_ir: <nec code>`), also for undo and restore, and validation
+  errors name the command without its values. The reason is a readable conversation and
+  that Claude never copies codes by hand; the codes themselves are not secrets. The
+  YAML from `GET /api/config`, which the web editor uses, is complete.
 - **Simulation replaces all drivers**, real ones included, and opens no link. This
   settles the open question from 2026-12-16; `test_simulated.py` changes with it.
 
@@ -147,7 +165,8 @@ stored under an existing command, or a new one. Nothing here sends IR.
    PowerToggle": typical when a remote has one power button).
 2. **From a collection:** `POST /api/devices/{id}/codes` with the text of a Flipper
    `.ir` file and a mapping `{our command: name in the file}`. Without a mapping it
-   returns only the names in the file. Flipper-IRDB is CC0; files are fetched on the
+   returns only the names in the file. Claude passes the file's path and does not
+   need to open it. Flipper-IRDB is CC0; files are fetched on the
    Mac, and none are copied into the repo.
 3. **Test:** `POST /api/devices/{id}/test {command}` sends one command once.
 
@@ -163,6 +182,8 @@ same learn call at a time the owner picks.
 - Formats: known vectors, encode/decode round trips, ±20 % timing noise.
 - Link and driver: against a fake board in Python that speaks the same messages,
   including drops in the middle of a hold or send.
+- Missing-code rules, hold keep-alive (server and web), and diff redaction over every
+  existing write tool.
 - CI compiles the firmware for both boards.
 - **Bench test** (script, both boards on USB, made-up addresses only): each format sent by
   the T-Embed is received and decoded from the Atom and the reverse; hold, stop, link
