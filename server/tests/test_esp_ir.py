@@ -61,7 +61,7 @@ async def test_quick_holds_and_a_press_in_between(rig):
     await asyncio.gather(ex.button_down("VolumeUp"), ex.button_down("VolumeDown"),
                          ex.press("Mute"))
     assert signals(board) == [("hold", intro(4)), ("hold", intro(5)), ("send", intro(6))]
-    assert board.hold_ends == ["new signal", "new signal"]
+    assert board.hold_ends == ["stop", "new signal"]
     assert (await ex.button_up("VolumeUp")).ok and (await ex.button_up("VolumeDown")).ok
 
 
@@ -75,7 +75,8 @@ async def test_release_after_the_link_dropped(rig):
     assert (await ex.press("Mute")).ok
 
 
-async def test_no_answer_names_the_command(rig):
+async def test_no_answer_names_the_command(rig, monkeypatch):
+    monkeypatch.setattr("myharmony.drivers.esp_ir.ANSWER_S", 0.1)
     board, _link, ex = rig
     board.silent = True
     r = await ex.press("Mute")

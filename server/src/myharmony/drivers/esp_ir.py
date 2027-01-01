@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import Any
 
 from myharmony.drivers.base import DriverError
@@ -31,7 +32,7 @@ class EspIrDriver:
         s = codes.encode(action)
         try:
             await self._link.request(kind, answer_s=ANSWER_S + sum(s.intro) / 1e6,
-                                     carrier=s.carrier, intro=s.intro, repeat=s.repeat, **fields)
+                                     **asdict(s), **fields)
         except LinkError as e:
             raise DriverError(f"{device_id}.{command}: {e}") from e
 

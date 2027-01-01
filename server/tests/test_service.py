@@ -5,6 +5,7 @@ import pytest
 from conftest import FIX
 
 from myharmony.config.edit import revision
+from myharmony.config.history import History
 from myharmony.config.service import ConfigService, EditError
 from myharmony.config.store import load_config
 from myharmony.drivers.base import DriverRegistry
@@ -24,7 +25,7 @@ def cfg_path(tmp_path):
 def service(cfg_path, tmp_path):
     executor = Executor(load_config(cfg_path), DriverRegistry([FakeDriver()]),
                         StateStore(tmp_path / "state.json"))
-    return ConfigService(cfg_path, executor)
+    return ConfigService(cfg_path, executor, History(tmp_path / "history"))
 
 
 def rename(name):
@@ -102,3 +103,13 @@ async def test_affected_activities_includes_users_of_changed_device(service):
     result = await service.write(warm, dry_run=True)
     assert set(result.affected_activities) == {"watch_appletv", "play_ps5"}
     assert result.affected_activities["play_ps5"]["id"] == "play_ps5"
+
+
+async def test_the_revision_is_worked_out_once_per_setup(service, monkeypatch):
+    from myharmony.config import service as module
+    real, seen = module.revision, []
+    monkeypatch.setattr(module, "revision", lambda c: seen.append(c) or real(c))
+    first = service.revision
+    assert service.revision == first and len(seen) == 1
+    await service.write(rename("Other"))
+    assert service.revision == real(service.config) != first

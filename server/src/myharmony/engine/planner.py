@@ -6,14 +6,13 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from myharmony.config.model import CommandStep, Config, DelayStep, Step
+from myharmony.config.model import CommandStep, Config, DelayStep, Device, Step
 from myharmony.engine.state import DeviceState
 
 
 class PlannedStep(BaseModel):
     step: Step
     effect: dict[str, Any] = {}
-    effect_device: str | None = None
     optional: bool = False  # skipped with a warning when it can't be sent
 
 
@@ -41,7 +40,7 @@ def _assumed_power(always_on: bool, cur: DeviceState) -> str:
 
 def _cmd(dev_id: str, command: str, optional: bool = False, **effect) -> PlannedStep:
     return PlannedStep(step=CommandStep(device=dev_id, command=command),
-                       effect=effect, effect_device=dev_id, optional=optional)
+                       effect=effect, optional=optional)
 
 
 def _build(config: Config, states: dict[str, DeviceState], target: str | None,
@@ -112,6 +111,22 @@ def assumed_states(config: Config, target: str | None) -> dict[str, dict[str, An
     """device id -> what its state is when the target runs, started by someone else."""
     return {dev_id: {"power": power, "input": inp}
             for dev_id, (power, inp) in _wanted(config, target).items() if power != "keep"}
+
+
+def effect_of(planned: PlannedStep, dev: Device, cur: DeviceState) -> dict[str, Any]:
+    """What sending a command once changes: as planned, or, for a button or a step that someone
+    set up, what the command is known for."""
+    if planned.effect:
+        return planned.effect
+    command = planned.step.command
+    if command == dev.power.on:
+        return {"power": "on"}
+    if command == dev.power.off or (command == dev.power.toggle and cur.power == "on"):
+        return {"power": "off", "input": None}
+    if command == dev.power.toggle and cur.power == "off":
+        return {"power": "on"}
+    inp = next((name for name, cmd in dev.inputs.items() if cmd == command), None)
+    return {"input": inp} if inp is not None else {}
 
 
 def plan_fix(config: Config, target: str | None) -> list[PlannedStep]:

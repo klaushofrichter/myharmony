@@ -41,7 +41,9 @@ def _first_action(actions) -> str | None:
 def import_harmony(hub_config: dict, *, renames: dict[str, str] | None = None,
                    driver: str = "esp_ir") -> ImportReport:
     renames = renames or {}
-    data = hub_config.get("data", hub_config)
+    data = hub_config.get("data", hub_config) if isinstance(hub_config, dict) else None
+    if not isinstance(data, dict) or not data.get("device"):
+        raise ValueError("there are no Harmony devices in this file")
     warnings: list[str] = []
 
     def label(x: str) -> str:

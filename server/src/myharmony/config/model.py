@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
@@ -10,6 +11,8 @@ from myharmony.buttons import BUTTONS, ROLE_BUTTONS
 from myharmony.ir import codes
 
 IR_DRIVER = "esp_ir"
+MAX_WAIT_MS = 60_000  # nothing else can be sent during a step, not even "off"
+MAX_REPEAT = 50
 
 
 class ConfigError(ValueError):
@@ -24,12 +27,12 @@ class CommandStep(_Model):
     kind: Literal["command"] = "command"
     device: str
     command: str
-    repeat: int = Field(default=1, ge=1)
+    repeat: int = Field(default=1, ge=1, le=MAX_REPEAT)
 
 
 class DelayStep(_Model):
     kind: Literal["delay"] = "delay"
-    delay_ms: int = Field(ge=0)
+    delay_ms: int = Field(ge=0, le=MAX_WAIT_MS)
 
 
 class WaitForStep(_Model):
@@ -37,7 +40,7 @@ class WaitForStep(_Model):
     device: str
     state: str
     equals: str
-    timeout_ms: int = Field(default=5000, ge=0)
+    timeout_ms: int = Field(default=5000, ge=0, le=MAX_WAIT_MS)
     on_timeout: Literal["abort", "continue"] = "abort"
 
 
@@ -67,7 +70,7 @@ class PowerSpec(_Model):
     on: str | None = None
     off: str | None = None
     toggle: str | None = None
-    warmup_ms: int = Field(default=0, ge=0)
+    warmup_ms: int = Field(default=0, ge=0, le=MAX_WAIT_MS)
     always_on: bool = False
 
 
@@ -79,22 +82,16 @@ class Device(_Model):
     commands: dict[str, dict[str, Any]] = {}
 
 
-def _by_infrared(dev: Device) -> dict[str, dict[str, Any]]:
-    """Commands that go out as IR, with their codes ({} = none yet)."""
-    def preferred(mapping: dict[str, Any]) -> str | None:
-        return next((d for d in dev.drivers if d in mapping), None)
-    return {cmd: mapping[IR_DRIVER] for cmd, mapping in dev.commands.items()
-            if preferred(mapping) == IR_DRIVER}
-
-
 def missing_codes(dev: Device) -> list[str]:
     """Commands that would go out as IR but have no code yet."""
-    return [cmd for cmd, code in _by_infrared(dev).items() if not code]
+    return [cmd for cmd, mapping in dev.commands.items()
+            if next((d for d in dev.drivers if d in mapping), None) == IR_DRIVER
+            and not mapping[IR_DRIVER]]
 
 
 def ir_codes(dev: Device) -> dict[str, dict[str, Any]]:
-    """Commands that go out as IR and have a code: what a remote with only IR can send."""
-    return {cmd: code for cmd, code in _by_infrared(dev).items() if code}
+    """Commands that have an IR code: what a remote with only IR can send."""
+    return {cmd: m[IR_DRIVER] for cmd, m in dev.commands.items() if m.get(IR_DRIVER)}
 
 
 class DeviceTarget(_Model):
@@ -123,6 +120,14 @@ class Activity(_Model):
     on_start: list[Step] = []
     buttons: dict[str, list[Step]] = {}
     screen: list[ScreenEntry] = []
+
+    def step_lists(self) -> Iterator[tuple[str, list[Step]]]:
+        """Every place that has steps, with its name."""
+        yield "on_start", self.on_start
+        for button, steps in self.buttons.items():
+            yield f"button '{button}'", steps
+        for entry in self.screen:
+            yield f"screen '{entry.label}'", entry.steps
 
 
 OFF = "off"  # activity id / global-button target meaning "everything off"
@@ -178,13 +183,9 @@ class Config(_Model):
                     p.append(f"{where}: unknown role '{role}'")
                 if dev_id not in self.devices:
                     p.append(f"{where} role '{role}': unknown device '{dev_id}'")
-            p += self._step_problems(f"{where} on_start", act.on_start)
-            for button, steps in act.buttons.items():
-                if button not in BUTTONS:
-                    p.append(f"{where}: unknown button '{button}'")
-                p += self._step_problems(f"{where} button '{button}'", steps)
-            for entry in act.screen:
-                p += self._step_problems(f"{where} screen '{entry.label}'", entry.steps)
+            p += [f"{where}: unknown button '{b}'" for b in act.buttons if b not in BUTTONS]
+            for place, steps in act.step_lists():
+                p += self._step_problems(f"{where} {place}", steps)
         for button, target in self.global_buttons.items():
             if button not in BUTTONS:
                 p.append(f"global_buttons: unknown button '{button}'")

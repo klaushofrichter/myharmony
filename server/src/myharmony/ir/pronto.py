@@ -12,8 +12,7 @@ UNIT = 0.241246  # µs; the second word is the carrier's period in these
 MAX_TEXT = 8000
 MAX_COMMANDS = 1000
 # These open a TV's factory menus, or change what an Apple TV is paired with.
-REFUSED = frozenset({"In-Start", "In-Stop", "ServiceMenu", "Pair", "UnPair", "Reboot"})
-_REFUSED = frozenset(name.casefold() for name in REFUSED)
+REFUSED = frozenset({"in-start", "in-stop", "servicemenu", "pair", "unpair", "reboot"})
 
 
 def parse(text: str) -> tuple[int, list[int], list[int]]:
@@ -57,7 +56,7 @@ def actions(commands: list[dict[str, Any]]) -> tuple[dict[str, dict], dict[str, 
     unusable: dict[str, str] = {}
     for entry in commands:
         name = entry["name"]
-        if name.casefold() in _REFUSED:
+        if name.casefold() in REFUSED:
             continue
         if name in usable:
             unusable[name] = "duplicate name"

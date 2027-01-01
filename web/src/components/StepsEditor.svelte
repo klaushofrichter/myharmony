@@ -1,20 +1,15 @@
 <script lang="ts">
-  import { inWords, type DeviceInfo, type Step } from '../lib/edit';
+  import { appOnly, complete, inWords, MAX_WAIT_MS, movedUp, type DeviceInfo, type Step } from '../lib/edit';
 
-  let { steps, devices, onchange }: {
+  let { steps, devices, infraredOnly, onchange }: {
     steps: Step[];
     devices: DeviceInfo[];
+    infraredOnly: string | null; // the name of a remote that is loaded, and has only infrared
     onchange: (steps: Step[]) => void;
   } = $props();
 
   const replace = (i: number, step: Step) => onchange(steps.map((s, n) => (n === i ? step : s)));
   const remove = (i: number) => onchange(steps.filter((_, n) => n !== i));
-
-  function up(i: number) {
-    const next = [...steps];
-    [next[i - 1], next[i]] = [next[i], next[i - 1]];
-    onchange(next);
-  }
 
   function addCommand() {
     const last = steps.findLast((s) => s.kind === 'command');
@@ -37,14 +32,14 @@
         </select>
         {#if (step.repeat ?? 1) > 1}<span>×{step.repeat}</span>{/if}
       {:else if step.kind === 'delay'}
-        <label>Wait <input type="number" min="0" step="0.1" aria-label="Seconds of step {i + 1}"
+        <label>Wait <input type="number" min="0" max={MAX_WAIT_MS / 1000} step="0.1" aria-label="Seconds of step {i + 1}"
                            value={step.delay_ms / 1000}
-                           oninput={(e) => replace(i, { kind: 'delay', delay_ms: Math.round(e.currentTarget.valueAsNumber * 1000) })} /> s</label>
+                           oninput={(e) => replace(i, { kind: 'delay', delay_ms: Math.round(e.currentTarget.valueAsNumber * 1000) })} /> s{#if step.delay_ms > MAX_WAIT_MS}, at most {MAX_WAIT_MS / 1000}{/if}</label>
       {:else}
         <span class="wide">{inWords([step], devices)}</span>
       {/if}
       <span class="tools">
-        {#if i > 0}<button aria-label="Move step {i + 1} up" onclick={() => up(i)}>↑</button>{/if}
+        {#if i > 0}<button aria-label="Move step {i + 1} up" onclick={() => onchange(movedUp(steps, i))}>↑</button>{/if}
         <button aria-label="Remove step {i + 1}" onclick={() => remove(i)}>×</button>
       </span>
     </li>
@@ -54,8 +49,12 @@
   <button onclick={addCommand} disabled={!devices.length}>Add a command</button>
   <button onclick={() => onchange([...steps, { kind: 'delay', delay_ms: 500 }])}>Add a wait</button>
 </div>
+{#if infraredOnly && complete(steps) && appOnly(steps, devices)}
+  <p class="muted">Only in this app: the {infraredOnly} cannot send all of it.</p>
+{/if}
 
 <style>
+  p { margin: 0 0 8px; }
   ol { list-style: none; margin: 0 0 8px; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
   li { display: flex; gap: 6px; align-items: center; }
   select { flex: 1 1 0; min-width: 0; }

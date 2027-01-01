@@ -53,6 +53,9 @@ jobs:
   e2e:
     # GitHub-hosted: a browser on a self-hosted runner is not wanted (public repo, memory).
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        project: [phone, desktop]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -75,11 +78,11 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
           npm run build
-          npm run test:e2e
+          npm run test:e2e -- --project=${{ matrix.project }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: e2e-test-results
+          name: e2e-test-results-${{ matrix.project }}
           path: web/test-results/
           retention-days: 7
 

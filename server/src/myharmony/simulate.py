@@ -18,7 +18,7 @@ from myharmony.config.model import (
     WaitForStep,
     missing_codes,
 )
-from myharmony.engine.planner import plan_switch
+from myharmony.engine.planner import effect_of, plan_switch
 from myharmony.engine.router import repeats_while_held, resolve_button
 from myharmony.engine.state import DeviceState
 from myharmony.remotes import label_warnings
@@ -50,9 +50,11 @@ def _states_at(config: Config, activity: str | None) -> dict[str, DeviceState]:
     if activity is None:
         return states
     for planned in plan_switch(config, states, activity):
-        if planned.effect_device is not None:
-            states[planned.effect_device] = states[planned.effect_device].model_copy(
-                update=planned.effect)
+        if isinstance(step := planned.step, CommandStep):
+            for _ in range(step.repeat):
+                cur = states[step.device]
+                states[step.device] = cur.model_copy(
+                    update=effect_of(planned, config.devices[step.device], cur))
     return states
 
 

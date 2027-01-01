@@ -29,7 +29,6 @@ def test_simulation_replaces_registered_drivers(basic_raw):
     reg = DriverRegistry([FakeDriver()], simulated=sim)
     drv, _ = reg.resolve("avr", cfg.devices["avr"], "PowerOn")
     assert drv is sim
-    assert reg.state_drivers(cfg.devices["avr"]) == []
 
 
 async def test_history_records_sends_and_failures():

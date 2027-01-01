@@ -28,6 +28,15 @@ describe('bindButton', () => {
     expect(sent).toEqual(['down', 'up']);
   });
 
+  it.each([true, false])('only the main mouse button counts (repeating: %s)', (repeats) => {
+    bindButton(el, 'VolumeUp', repeats, (e) => sent.push(e));
+    for (const button of [1, 2]) {
+      el.dispatchEvent(new MouseEvent('pointerdown', { button }));
+      el.dispatchEvent(new MouseEvent('pointerup', { button }));
+    }
+    expect(sent).toEqual([]);
+  });
+
   it('repeating: only one up when leave and up both happen', () => {
     bindButton(el, 'VolumeUp', true, (e) => sent.push(e));
     fire(el, 'pointerdown');

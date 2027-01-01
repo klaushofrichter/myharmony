@@ -1,18 +1,20 @@
 <script lang="ts">
-  import { login } from '../lib/api';
+  import { errorText, login } from '../lib/api';
 
   let { onsuccess }: { onsuccess: () => void } = $props();
   let secret = $state('');
-  let wrong = $state(false);
+  let error = $state('');
   let busy = $state(false);
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     busy = true;
-    wrong = false;
+    error = '';
     try {
       if (await login(secret)) onsuccess();
-      else wrong = true;
+      else error = 'Wrong secret';
+    } catch (e) {
+      error = errorText(e, 'Could not log in: ');
     } finally {
       busy = false;
     }
@@ -24,7 +26,7 @@
   <label for="secret">Secret</label>
   <input id="secret" type="password" autocomplete="current-password" bind:value={secret} required />
   <button class="primary" type="submit" disabled={busy || !secret}>Log in</button>
-  {#if wrong}<p class="error-box" role="alert">Wrong secret</p>{/if}
+  {#if error}<p class="error-box" role="alert">{error}</p>{/if}
 </form>
 
 <style>

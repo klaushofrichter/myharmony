@@ -6,15 +6,15 @@ from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from myharmony import remotes
-from myharmony.api.edit_routes import json_body, mapping, patch_item, write_params
+from myharmony.api.edit_routes import json_body, mapping, patch_item, tagged, write_params
 from myharmony.buttons import BUTTONS
 from myharmony.config.edit import WriteResult
 from myharmony.config.model import RemoteSetup
-from myharmony.config.service import ConfigService, EditError
+from myharmony.config.service import ConfigService, invalid
 from myharmony.engine.executor import Executor, RunResult, ScreenChanged
 from myharmony.engine.router import button_origin
 from myharmony.engine.state import Loaded
@@ -65,11 +65,10 @@ def add_remote_routes(app: FastAPI, service: ConfigService, executor: Executor,
     @app.get("/api/remotes", dependencies=auth)
     async def list_remotes():
         cfg = service.config
-        return JSONResponse(
-            {"remotes": [{**r.model_dump(by_alias=True),
-                          "activities": remotes.activities_of(cfg, r.id), "load": status(r)}
-                         for r in remotes.load_all().values()],
-             "revision": service.revision}, headers={"ETag": service.revision})
+        return tagged(service, {
+            "remotes": [{**r.model_dump(by_alias=True),
+                         "activities": remotes.activities_of(cfg, r.id), "load": status(r)}
+                        for r in remotes.load_all().values()]})
 
     @app.get("/api/remotes/{remote_id}/drawing", dependencies=auth)
     async def drawing(remote_id: str):
@@ -93,8 +92,7 @@ def add_remote_routes(app: FastAPI, service: ConfigService, executor: Executor,
         known(remote_id)
         body = mapping(await json_body(request))
         if set(body) != {"activities"}:
-            msg = 'the body must be {"activities": [activity ids] or null}'
-            raise EditError(422, msg, [msg])
+            raise invalid('the body must be {"activities": [activity ids] or null}')
         patch = patch_item("remotes", "remote", RemoteSetup, remote_id, body)
 
         def change(raw: dict) -> None:
@@ -108,10 +106,9 @@ def add_remote_routes(app: FastAPI, service: ConfigService, executor: Executor,
         if act_id not in cfg.activities:
             raise HTTPException(status_code=404, detail=f"unknown activity '{act_id}'")
         does = button_actions(cfg, act_id)
-        return JSONResponse(
-            {"buttons": {b: {**button_origin(cfg, act_id, b).model_dump(mode="json"),
-                             "does": does[b][0] if does[b] else None} for b in BUTTONS},
-             "revision": service.revision}, headers={"ETag": service.revision})
+        return tagged(service, {
+            "buttons": {b: {**button_origin(cfg, act_id, b).model_dump(mode="json"),
+                            "does": does[b][0] if does[b] else None} for b in BUTTONS}})
 
     @app.post("/api/screen/{index}", dependencies=auth)
     async def press_screen(index: int, body: ScreenTap) -> RunResult:

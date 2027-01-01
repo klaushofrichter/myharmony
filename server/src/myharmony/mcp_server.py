@@ -7,8 +7,6 @@ MYHARMONY_SECRET_FILE set; Claude Code launches it from the repo's .mcp.json.
 from __future__ import annotations
 
 import logging
-import os
-import sys
 from pathlib import Path
 from typing import Any, Literal
 
@@ -19,7 +17,7 @@ from mcp.types import ToolAnnotations
 
 from myharmony.archive import Archive, ArchiveError
 from myharmony.ids import slug
-from myharmony.loader import BACKUPS, bridge_command, load
+from myharmony.loader import BACKUPS, bridge_command, load, server_access
 
 INSTRUCTIONS = """\
 myharmony replaces a Logitech Harmony Hub. You change its setup for the owner, who
@@ -84,6 +82,8 @@ WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world
 DELETE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 DEVICES = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True)
 
+SLOW = httpx.Timeout(30, read=600)
+
 
 class Api:
     """The myharmony HTTP API. Writes carry If-Match with the revision Claude last read
@@ -96,8 +96,10 @@ class Api:
 
     async def call(self, method: str, path: str, *, json: Any = None,
                    params: dict | None = None, write: bool = False,
-                   headers: dict | None = None) -> Any:
+                   headers: dict | None = None, slow: bool = False) -> Any:
+        """slow: the answer comes only when the devices are done, waits included."""
         headers = dict(headers or {})
+        timeout = SLOW if slow else httpx.USE_CLIENT_DEFAULT
         if write:
             if self.revision is None:
                 raise ToolError("I don't know the current setup yet (or it changed). "
@@ -105,7 +107,10 @@ class Api:
             headers["If-Match"] = self.revision
         try:
             r = await self.client.request(method, path, json=json, params=params,
-                                          headers=headers)
+                                          headers=headers, timeout=timeout)
+        except httpx.ReadTimeout:
+            raise ToolError("The server has not answered in time, but it may still be working "
+                            "on this. Look with describe_setup before trying again.") from None
         except httpx.TransportError:
             raise ToolError(f"Cannot reach the myharmony server at {self.client.base_url}. "
                             "Check MYHARMONY_URL and that the server is running.") from None
@@ -113,9 +118,9 @@ class Api:
             raise ToolError("The server refused the secret. Check MYHARMONY_SECRET_FILE.")
         body = _json(r)
         detail = body.get("detail") if isinstance(body, dict) else None
-        if r.status_code == 409 and str(detail).startswith("the setup changed meanwhile"):
+        current = body.get("revision") if isinstance(body, dict) else None
+        if r.status_code == 409 and current:
             self.revision = None
-            current = str(detail).rsplit(" ", 1)[-1].rstrip(")")
             raise ToolError(f"The setup changed since I last read it (now revision {current}). "
                             "Read it again with describe_setup and re-plan.")
         if r.status_code == 422 and isinstance(body, dict) and body.get("problems"):
@@ -199,26 +204,20 @@ def build_server(api: Api, archive: Archive | None = None, bridge: list[str] | N
         activity runs, [{label, steps}] (replaces the whole list).
         update: change an existing activity by `id`; only the fields given are replaced
         (renaming keeps the id). dry_run: check and preview without saving."""
+        given = {k: v for k, v in (
+            ("name", name), ("devices", devices), ("roles", roles), ("on_start", on_start),
+            ("buttons", buttons), ("short_name", short_name), ("screen", screen))
+            if v is not None}
         if mode == "create":
             act_id = id or slug(name)
-            body = {"name": name, "devices": devices or {}}
-            for key, value in (("roles", roles), ("on_start", on_start), ("buttons", buttons),
-                               ("short_name", short_name), ("screen", screen)):
-                if value is not None:
-                    body[key] = value
-            result = await api.call("PUT", f"/api/activities/{act_id}", json=body, write=True,
+            result = await api.call("PUT", f"/api/activities/{act_id}",
+                                    json={"devices": {}} | given, write=True,
                                     params=_dry(dry_run), headers={"If-None-Match": "*"})
         else:
             if not id:
                 raise ToolError("update needs the id of the activity to change")
             act_id = id
-            body = {"name": name}
-            for key, value in (("devices", devices), ("roles", roles),
-                               ("on_start", on_start), ("buttons", buttons),
-                               ("short_name", short_name), ("screen", screen)):
-                if value is not None:
-                    body[key] = value
-            result = await api.call("PATCH", f"/api/activities/{act_id}", json=body,
+            result = await api.call("PATCH", f"/api/activities/{act_id}", json=given,
                                     write=True, params=_dry(dry_run))
         return {"id": act_id, **result}
 
@@ -283,13 +282,14 @@ def build_server(api: Api, archive: Archive | None = None, bridge: list[str] | N
     async def start_activity(id: str) -> dict[str, Any]:
         """Controls real devices (unless the server is in simulation mode): starts an
         activity, or "off" to turn everything off. Only when the owner asks to try it."""
-        return await api.call("POST", f"/api/activities/{id}/start")
+        return await api.call("POST", f"/api/activities/{id}/start", slow=True)
 
     @server.tool(annotations=DEVICES)
     async def press_button(name: str) -> dict[str, Any]:
         """Controls real devices (unless the server is in simulation mode): presses a
         remote button in the current activity. Only when the owner asks to try it."""
-        return await api.call("POST", f"/api/buttons/{name}", json={"event": "press"})
+        return await api.call("POST", f"/api/buttons/{name}", json={"event": "press"},
+                              slow=True)
 
     @server.tool(annotations=WRITE)
     async def learn_command(device: str, command: str, replace: bool = False) -> dict[str, Any]:
@@ -338,7 +338,8 @@ def build_server(api: Api, archive: Archive | None = None, bridge: list[str] | N
     async def test_command(device: str, command: str) -> dict[str, Any]:
         """Controls a real device (unless the server is in simulation mode): sends one
         command once. Only when the owner asks to try it."""
-        return await api.call("POST", f"/api/devices/{device}/test", json={"command": command})
+        return await api.call("POST", f"/api/devices/{device}/test",
+                              json={"command": command}, slow=True)
 
     @server.tool(annotations=WRITE)
     async def save_remote(id: str, activities: list[str] | None) -> dict[str, Any]:
@@ -360,16 +361,7 @@ def build_server(api: Api, archive: Archive | None = None, bridge: list[str] | N
 
 
 def main() -> None:
-    url = os.environ.get("MYHARMONY_URL")
-    secret_file = os.environ.get("MYHARMONY_SECRET_FILE")
-    if not url or not secret_file:
-        print("myharmony-mcp: set MYHARMONY_URL and MYHARMONY_SECRET_FILE", file=sys.stderr)
-        sys.exit(2)
-    try:
-        secret = Path(secret_file).expanduser().read_text().strip()
-    except OSError as e:
-        print(f"myharmony-mcp: cannot read MYHARMONY_SECRET_FILE: {e.strerror}", file=sys.stderr)
-        sys.exit(2)
+    url, secret = server_access("myharmony-mcp")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # no line per request on stderr
     client = httpx.AsyncClient(base_url=url, timeout=30,
                                headers={"Authorization": f"Bearer {secret}",

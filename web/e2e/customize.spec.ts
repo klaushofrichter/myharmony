@@ -295,3 +295,14 @@ test('an activity deleted elsewhere is said, and what was typed stays until then
   await page.getByRole('radio', { name: 'Use' }).click(); // nothing left to ask about
   await expect(page.getByRole('radio', { name: 'Use' })).toBeChecked();
 });
+
+test('a key for every activity shows the steps that come back without it', async ({ page }) => {
+  await page.request.patch('/api/activities/watch_appletv', { data: { buttons: {
+    Guide: [{ kind: 'command', device: 'avr', command: 'Mute' }] } } });
+  await page.request.put('/api/global-buttons/Guide', { data: { target: 'play_ps5' } });
+  await customize(page);
+  await page.getByLabel('Activity', { exact: true }).selectOption('watch_appletv');
+  await key(page, 'guide').click();
+  await editor(page).getByLabel('In every activity').selectOption('');
+  await expect(editor(page).getByLabel('Command of step 1')).toHaveValue('Mute');
+});

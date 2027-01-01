@@ -4,6 +4,10 @@ from conftest import FIX
 
 from myharmony.__main__ import main
 from myharmony.config.model import Config, DelayStep, WaitForStep
+from myharmony.drivers.base import DriverRegistry
+from myharmony.drivers.fake import FakeDriver
+from myharmony.engine.executor import Executor
+from myharmony.engine.state import StateStore
 from myharmony.simulate import (
     button_map,
     check_activities,
@@ -163,3 +167,16 @@ def test_screen_entries_are_listed(basic_raw):
     assert act["screen"] == [{"label": "Game", "does": "avr: InputGame, wait 0.5 s"}]
     text = report(cfg(basic_raw), only="play_ps5")
     assert "On the remote's screen:" in text and "Game" in text
+
+
+async def test_the_check_shows_what_the_engine_sends_after_a_step_changed_an_input(basic_raw):
+    basic_raw["activities"]["watch_appletv"]["on_start"] = [{"device": "avr", "command": "InputGame"}]
+    basic_raw["devices"]["avr"]["power"]["warmup_ms"] = 0
+    cfg = Config.model_validate(basic_raw)
+    state = StateStore(None)
+    for d in cfg.devices:
+        state.set(d, power="off")
+    ex = Executor(cfg, DriverRegistry([FakeDriver()]), state)
+    await ex.start_activity("watch_appletv")
+    sent = (await ex.start_activity("play_ps5")).sent
+    assert switch_lines(cfg, "watch_appletv", "play_ps5") == [s.replace(".", ": ") for s in sent]

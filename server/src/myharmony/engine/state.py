@@ -31,7 +31,7 @@ class Loaded(BaseModel):
 class StateStore:
     def __init__(self, path: Path | None):
         self.path = Path(path) if path is not None else None
-        self.current_activity: str | None = None
+        self.current_activity: str | None = None  # may be deleted by now: see Executor.current
         self._devices: dict[str, DeviceState] = {}
         self.loaded: dict[str, Loaded] = {}  # by remote id
 
@@ -71,7 +71,5 @@ class StateStore:
             pass
         except Exception as e:  # noqa: BLE001 - corrupt file: start empty, never refuse to run
             log.warning("ignoring unreadable state file %s: %s", path, e)
-            store.current_activity = None
-            store._devices = {}
-            store.loaded = {}
+            return cls(path)
         return store

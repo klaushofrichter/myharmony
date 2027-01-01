@@ -181,7 +181,8 @@ def test_problems_of_screens_and_remotes(basic_raw, change, problem):
         validate_raw(change(basic_raw))
 
 
-def test_ir_codes_are_those_that_go_out_as_infrared(basic_raw):
+def test_ir_codes_are_what_a_remote_with_only_infrared_can_send(basic_raw):
+    """Which way the server itself prefers does not matter."""
     code = {"protocol": "nec", "address": 4, "command": 8}
     dev = basic_raw["devices"]["avr"]
     dev["drivers"] = ["esp_ir", "fake"]
@@ -189,4 +190,14 @@ def test_ir_codes_are_those_that_go_out_as_infrared(basic_raw):
     assert ir_codes(Config.model_validate(basic_raw).devices["avr"]) == {"Mute": code}
     dev["drivers"] = ["fake", "esp_ir"]
     dev["commands"]["Mute"]["fake"] = {}
-    assert ir_codes(Config.model_validate(basic_raw).devices["avr"]) == {}
+    assert ir_codes(Config.model_validate(basic_raw).devices["avr"]) == {"Mute": code}
+
+
+@pytest.mark.parametrize("step", [
+    {"delay_ms": 1_500_000}, {"device": "avr", "command": "Mute", "repeat": 1000},
+    {"device": "avr", "state": "power", "equals": "on", "timeout_ms": 1_500_000}])
+def test_steps_that_would_block_the_remote_for_long_are_refused(basic_raw, step):
+    """Nothing else can be sent while a step runs."""
+    basic_raw["off_steps"] = [step]
+    with pytest.raises(ConfigError, match="less than or equal"):
+        validate_raw(basic_raw)

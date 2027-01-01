@@ -31,15 +31,25 @@ export function withButton(own: Record<string, Step[]>, name: string, steps: Ste
   return steps === null ? others : { ...own, [name]: steps };
 }
 
+/** The list with entry i one place earlier. */
+export function movedUp<T>(list: T[], i: number): T[] {
+  const next = [...list];
+  [next[i - 1], next[i]] = [next[i], next[i - 1]];
+  return next;
+}
+
 /** True when a remote that only has infrared cannot do all of it, and so gets none of it. */
 export function appOnly(steps: Step[], devices: DeviceInfo[]): boolean {
   return steps.some((s) => s.kind === 'wait_for' || (s.kind === 'command'
     && !devices.find((d) => d.id === s.device)?.ir_commands.includes(s.command)));
 }
 
+/** As in config/model.py: nothing else can be sent meanwhile. */
+export const MAX_WAIT_MS = 60000;
+
 export function complete(steps: Step[]): boolean {
   return steps.every((s) => s.kind === 'command' ? s.command !== ''
-    : s.kind === 'delay' ? Number.isInteger(s.delay_ms) && s.delay_ms >= 0 : true);
+    : s.kind === 'delay' ? Number.isInteger(s.delay_ms) && s.delay_ms >= 0 && s.delay_ms <= MAX_WAIT_MS : true);
 }
 
 export function inWords(steps: Step[], devices: DeviceInfo[]): string {

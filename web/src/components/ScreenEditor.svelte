@@ -1,7 +1,7 @@
 <script lang="ts">
   // An activity's names, and its entries on a remote's screen.
   import { write, type ScreenInfo } from '../lib/api';
-  import { appOnly, complete, type ActivityData, type DeviceInfo } from '../lib/edit';
+  import { complete, movedUp, type ActivityData, type DeviceInfo } from '../lib/edit';
   import { MAX_LABEL } from '../lib/picture';
   import { guard } from '../lib/shared.svelte';
   import Counter from './Counter.svelte';
@@ -36,11 +36,6 @@
     entries = entries.map((e, n) => (n === i ? { ...e, ...part } : e));
   };
   const remove = (i: number) => { entries = entries.filter((_, n) => n !== i); };
-  function up(i: number) {
-    const next = [...entries];
-    [next[i - 1], next[i]] = [next[i], next[i - 1]];
-    entries = next;
-  }
 
   async function save() {
     await write('PATCH', `/api/activities/${activity}`, revision,
@@ -62,13 +57,10 @@
           <input aria-label="Label" value={entry.label} maxlength={MAX_LABEL} placeholder="Label"
                  oninput={(e) => change(i, { label: e.currentTarget.value })} />
           <Counter text={entry.label} {screen} />
-          {#if i > 0}<button aria-label="Move entry {i + 1} up" onclick={() => up(i)}>↑</button>{/if}
+          {#if i > 0}<button aria-label="Move entry {i + 1} up" onclick={() => (entries = movedUp(entries, i))}>↑</button>{/if}
           <button aria-label="Remove entry {i + 1}" onclick={() => remove(i)}>×</button>
         </div>
-        <StepsEditor steps={entry.steps} {devices} onchange={(steps) => change(i, { steps })} />
-        {#if infraredOnly && complete(entry.steps) && appOnly(entry.steps, devices)}
-          <p class="muted">Only in this app: the {infraredOnly} cannot send all of it.</p>
-        {/if}
+        <StepsEditor steps={entry.steps} {devices} {infraredOnly} onchange={(steps) => change(i, { steps })} />
       </div>
     {:else}
       <p class="muted">Nothing yet.</p>

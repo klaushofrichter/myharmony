@@ -11,8 +11,8 @@ from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from myharmony.api.edit_routes import write_params
-from myharmony.config.model import IR_DRIVER
-from myharmony.config.service import Change, ConfigService, EditError
+from myharmony.config.model import IR_DRIVER, ir_codes
+from myharmony.config.service import Change, ConfigService, EditError, invalid
 from myharmony.engine.executor import RunResult
 from myharmony.ir import codes, flipper, pronto
 from myharmony.ir.link import IrLink, LinkError
@@ -61,12 +61,12 @@ def add_ir_routes(app: FastAPI, service: ConfigService, link: IrLink | None, aut
     first_press: dict[tuple[str, str], tuple[float, dict]] = {}
     learning = False
 
-    def ir_codes(dev_id: str) -> dict[str, dict]:
+    def codes_of(dev_id: str) -> dict[str, dict]:
         """Codes this device already has; 404 if there is no such device."""
         dev = service.config.devices.get(dev_id)
         if dev is None:
             raise HTTPException(status_code=404, detail=f"unknown device '{dev_id}'")
-        return {c: m[IR_DRIVER] for c, m in dev.commands.items() if m.get(IR_DRIVER)}
+        return ir_codes(dev)
 
     def refuse_existing(dev_id: str, commands: list[str], have: dict) -> None:
         if taken := [c for c in commands if c in have]:
@@ -103,12 +103,11 @@ def add_ir_routes(app: FastAPI, service: ConfigService, link: IrLink | None, aut
 
     @app.post("/api/devices/{dev_id}/learn", dependencies=auth)
     async def learn(dev_id: str, body: Learn, request: Request) -> dict:
-        have = ir_codes(dev_id)
+        have = codes_of(dev_id)
         if not body.replace:
             refuse_existing(dev_id, [body.command], have)
         params = write_params(request)
-        if params["if_match"] not in (None, service.revision):  # before anyone has to press
-            raise EditError(409, f"the setup changed meanwhile (now revision {service.revision})")
+        service.require_revision(params["if_match"])  # before anyone has to press
         heard = await record(body.timeout_ms)
         if heard is None:
             return {"status": "timeout"}
@@ -134,14 +133,14 @@ def add_ir_routes(app: FastAPI, service: ConfigService, link: IrLink | None, aut
 
     @app.post("/api/devices/{dev_id}/codes", dependencies=auth)
     async def import_codes(dev_id: str, body: CodeFile, request: Request) -> dict:
-        have = ir_codes(dev_id)
+        have = codes_of(dev_id)
         try:
             if (body.file is None) == (body.commands is None):
                 raise ValueError("give either a code file or commands")
             usable, unusable = (pronto.actions(body.commands) if body.file is None
                                 else flipper.parse(body.file))
         except ValueError as e:
-            raise EditError(422, str(e), [str(e)]) from e
+            raise invalid(str(e)) from e
         if body.mapping is None:
             return {"names": list(usable), "unusable": unusable}
         problems = [f"'{name}': {unusable.get(name, 'not among the codes')}"
@@ -151,7 +150,7 @@ def add_ir_routes(app: FastAPI, service: ConfigService, link: IrLink | None, aut
         if not body.mapping:
             problems = ["the mapping is empty"]
         if problems:
-            raise EditError(422, "\n".join(problems), problems)
+            raise invalid(*problems)
         if not body.replace:
             refuse_existing(dev_id, list(body.mapping), have)
         new = {command: usable[name] for command, name in body.mapping.items()}
@@ -160,7 +159,7 @@ def add_ir_routes(app: FastAPI, service: ConfigService, link: IrLink | None, aut
 
     @app.post("/api/devices/{dev_id}/test", dependencies=auth)
     async def try_command(dev_id: str, body: TryCommand) -> RunResult:
-        ir_codes(dev_id)
+        codes_of(dev_id)
         if body.command not in service.config.devices[dev_id].commands:
             raise HTTPException(status_code=404,
                                 detail=f"unknown command '{dev_id}.{body.command}'")

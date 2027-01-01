@@ -255,3 +255,19 @@ async def test_load_remote_returns_only_what_was_said(app, tmp_path):
         assert result["ok"] and "identical" in result["said"][-1]
         tools = {t.name: t for t in await server.list_tools()}
     assert tools["load_remote"].annotations == tools["press_button"].annotations
+
+
+async def test_a_slow_start_is_not_called_unreachable():
+    seen = []
+
+    def slow(request):
+        seen.append(request.extensions["timeout"]["read"])
+        raise httpx.ReadTimeout("slow", request=request)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(slow), base_url="http://t",
+                                 timeout=30) as client:
+        server = build_server(Api(client))
+        for tool, args in (("start_activity", {"id": "a"}), ("press_button", {"name": "Mute"})):
+            with pytest.raises(ToolError, match="may still be working") as e:
+                await call(server, tool, **args)
+            assert "Cannot reach" not in str(e.value)
+    assert min(seen) >= 300

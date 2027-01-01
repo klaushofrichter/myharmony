@@ -41,7 +41,7 @@ def test_start_from_all_off(cfg):
     plan = plan_switch(cfg, off("tv", "avr", "appletv", "ps5"), "watch_appletv")
     assert cmds(plan) == ["tv.PowerToggle", "avr.PowerOn", "delay:3000",
                           "tv.InputHdmi2", "avr.InputMediaPlayer"]
-    assert plan[0].effect == {"power": "on"} and plan[0].effect_device == "tv"
+    assert plan[0].effect == {"power": "on"} and plan[0].step.device == "tv"
     assert plan[3].effect == {"input": "HDMI2"}
 
 
@@ -56,7 +56,7 @@ def test_same_activity_sends_nothing(cfg):
 def test_unknown_toggle_device_toggled_once(cfg):
     states = {"tv": DeviceState(), **off("avr", "appletv", "ps5")}
     plan = plan_switch(cfg, states, "watch_appletv")
-    tv = [p for p in plan if p.effect_device == "tv" and p.step.command == "PowerToggle"]
+    tv = [p for p in plan if getattr(p.step, "device", None) == "tv" and p.step.command == "PowerToggle"]
     assert len(tv) == 1 and tv[0].effect == {"power": "on"}
 
 
@@ -70,7 +70,7 @@ def test_off_skips_unknown_toggle_device_and_always_on(cfg):
 
 def test_off_toggles_known_on_toggle_device(cfg):
     plan = plan_switch(cfg, WATCHING, None)
-    tv = [p for p in plan if p.effect_device == "tv"]
+    tv = [p for p in plan if getattr(p.step, "device", None) == "tv"]
     assert [cmds([p])[0] for p in tv] == ["tv.PowerToggle"]
     assert tv[0].effect == {"power": "off", "input": None}
 

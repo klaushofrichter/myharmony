@@ -123,3 +123,9 @@ def test_role_naming_a_missing_device_warns(hub):
     act_id = next(iter(rep.config.activities))
     assert "volume" not in rep.config.activities[act_id].roles
     assert any("VolumeActivityRole" in w and "999" in w for w in rep.warnings)
+
+
+@pytest.mark.parametrize("other", [{"name": "web", "version": "1"}, [1, 2], {"data": {"device": []}}])
+def test_a_file_that_is_no_harmony_export_is_refused(other):
+    with pytest.raises(ValueError, match="no Harmony devices"):
+        import_harmony(other)

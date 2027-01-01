@@ -10,7 +10,7 @@
   let tab = $state<Tab>('Check');
   let reloadKey = $state(0);
   const changed = () => { reloadKey += 1; };
-  const imported = () => { drafts.config = null; changed(); }; // the editor shows the new config
+  const imported = () => { drafts.config = drafts.loaded = null; changed(); }; // the editor shows the new config
 </script>
 
 <div class="tabs" role="tablist">
