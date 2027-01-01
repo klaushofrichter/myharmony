@@ -1,6 +1,6 @@
 # Remotes on screen, and loading the Harmony 550: design
 
-Status: draft for the owner's review, 2027-01-01. Builds on `2026-12-15-myharmony-design.md`,
+Status: approved by the owner, 2027-01-01. Builds on `2026-12-15-myharmony-design.md`,
 `2026-12-22-talk-to-configure-design.md` and `2026-12-31-ir-device-design.md`.
 "My call" marks a decision the builder took.
 
@@ -26,7 +26,8 @@ by other people's coding agents, so the specific solution must show the general 
 ## Non-goals (later steps)
 
 - Receiving the Smart Control's radio, or the T-Embed listening to the 550.
-- Network control of Denon, LG or PS5; Bluetooth for the Fire TV.
+- Network control of Denon, LG or PS5; Bluetooth for the Fire TV. The PS5's PlayStation button
+  belongs here: no infrared code for it is known, but Remote Play over the network has one.
 - Fire TV and Chromecast activities (the owner set them aside on 2027-01-01).
 - Loading any other Harmony model. Themes, icons or languages on the 550.
 - The 550's own Devices, Help, Sound and Picture screens: the loader fills them in itself.
@@ -133,8 +134,8 @@ remote, which has no screen and cannot be loaded.
 - `GET /api/remotes`: the descriptions, each with its load status. `GET
   /api/remotes/{id}/drawing`: the SVG.
 - `GET /api/remote` (the phone app's) also returns the running activity's screen entries.
-  `POST /api/screen/{index}` runs one, with the activity's id in the body; `409` if another
-  activity is running, so a late tap never starts the wrong thing.
+  `POST /api/screen/{index}` runs one, with the activity's id and the entry's label in the body;
+  `409` if either no longer matches, so a late tap never does the wrong thing.
 - `GET /api/activities/{id}/buttons`: for every function, its steps and where they come from:
   `own`, `role` (and which), `global` or `none`. The page needs this to show and reset a button.
 - Edits use the existing `PATCH /api/activities/{id}` and global-button endpoints with
@@ -231,7 +232,7 @@ background helper that the page could talk to would be one more thing to install
 - **License.** The bridge that calls Afterglow's Python code lives in `tools/afterglow-bridge/`
   with its own GPL-3.0 license file. The MIT side starts it as a separate program and exchanges
   files with it, and never imports it. Afterglow is not copied: on first use the loader
-  downloads a pinned version and checks its SHA-256.
+  fetches a pinned commit, whose id is its checksum, and the USB library, whose SHA-256 it checks.
 - Afterglow has no pause before a device's "off". The bridge adds `off_delay_ms` while it
   runs, without changing the download. We offer the change to the Afterglow project later,
   if the owner wants that.
