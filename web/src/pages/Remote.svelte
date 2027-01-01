@@ -10,6 +10,7 @@
   import ActivityChips from '../components/ActivityChips.svelte';
   import AlreadyRunning from '../components/AlreadyRunning.svelte';
   import CustomizeRemote from '../components/CustomizeRemote.svelte';
+  import LoadStatus from '../components/LoadStatus.svelte';
   import PictureRemote from '../components/PictureRemote.svelte';
   import ScreenEntries from '../components/ScreenEntries.svelte';
   import Toast from '../components/Toast.svelte';
@@ -17,7 +18,7 @@
 
   let info = $state.raw<RemoteInfo | null>(null);
   let remotes = $state.raw<RemoteDescription[]>([]);
-  let remotesAt: string | null = null; // the setup's revision they were read with
+  let remotesAt: string | null = null; // the setup and the last load they were read with
   let drawings = $state.raw<Record<string, string>>({});
   let chosen = $state('simple');
   let mode = $state<'use' | 'customize'>('use'); // always starts with Use
@@ -37,10 +38,11 @@
     try {
       const now = await get<RemoteInfo>('/api/remote');
       server.simulate = now.simulate;
-      if (now.revision !== remotesAt) {
+      const at = `${now.revision} ${now.loaded_at}`;
+      if (at !== remotesAt) {
         const first = remotesAt === null;
         remotes = (await get<{ remotes: RemoteDescription[] }>('/api/remotes')).remotes;
-        remotesAt = now.revision;
+        remotesAt = at;
         if (first) await choose(rememberedRemote.get(remotes.map((r) => r.id)), false);
       }
       info = now;
@@ -102,6 +104,7 @@
       <button role="radio" aria-checked={mode === 'customize'} onclick={() => (mode = 'customize')}>Customize</button>
     </div>
     {#key remote.id}
+      <LoadStatus {remote} />
       {#if mode === 'use'}
         <PictureRemote {remote} svg={drawings[remote.id]} {info} {busy} {start} {send} {run} />
       {:else}

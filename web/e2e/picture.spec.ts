@@ -148,3 +148,56 @@ test('"already running" is offered only when a real remote may have started some
   await expect(page.getByRole('button', { name: 'Play PS5', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect((await sent(page)).length).toBe(before);
 });
+
+for (const [status, differs, says, command] of [
+  ['never', [], 'This setup is not on the Harmony 550 yet.', true],
+  ['changed', ['PS5', 'LG TV'], 'Not on the Harmony 550 yet: PS5, LG TV', true],
+  ['unknown', [], 'It is not known which setup is on the Harmony 550.', true],
+  ['current', [], 'The Harmony 550 is up to date', false]] as const) {
+  test(`what is on the real remote: ${status}`, async ({ page }) => {
+    await login(page);
+    await page.route('**/api/remotes', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const at = status === 'never' ? null : '2027-01-01T12:00:00Z';
+      for (const r of body.remotes) if (r.loader) r.load = { status, at, differs };
+      await route.fulfill({ response, json: body });
+    });
+    await page.reload();
+    const line = page.getByLabel('On the real remote');
+    await page.getByRole('radio', { name: 'Smart Control' }).click();
+    await expect(line).toHaveCount(0);
+    await page.getByRole('radio', { name: 'Harmony 550' }).click();
+    await expect(line).toContainText(says);
+    if (!command) return expect(line.locator('code')).toHaveCount(0);
+    await line.getByText('How to load it').click();
+    await expect(line.locator('code')).toHaveText('tools/load-remote harmony-550');
+    await page.evaluate(() => { // what was copied, without a permission
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t: string) => { document.title = t; } } });
+    });
+    await line.getByRole('button', { name: 'Copy' }).click();
+    await expect(page).toHaveTitle('tools/load-remote harmony-550');
+    await page.getByRole('radio', { name: 'Customize' }).click();
+    await expect(line).toBeVisible();
+  });
+}
+
+test('a load is noticed without a reload of the page', async ({ page }) => {
+  let at: string | null = null;
+  await login(page);
+  await page.route('**/api/remote', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), loaded_at: at } });
+  });
+  await page.route('**/api/remotes', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const r of body.remotes) if (r.loader) r.load = { status: at ? 'current' : 'never', at, differs: [] };
+    await route.fulfill({ response, json: body });
+  });
+  await page.reload();
+  await page.getByRole('radio', { name: 'Harmony 550' }).click();
+  await expect(page.getByLabel('On the real remote')).toContainText('not on the Harmony 550 yet');
+  at = '2027-01-01T12:00:00Z';
+  await expect(page.getByLabel('On the real remote')).toContainText('up to date', { timeout: 8000 });
+});

@@ -103,6 +103,8 @@ export interface RemoteDescription {
   fixed: { key: string; does: 'off' | 'activities' | 'page-back' | 'page-next' | 'none'; label: string }[];
   screen: ScreenInfo | null;
   loader: { kind: string; profile: string } | null;
+  /** What is on the real remote; null if it cannot be loaded. */
+  load: { status: 'never' | 'current' | 'changed' | 'unknown'; at: string | null; differs: string[] } | null;
   activities: string[];
 }
 export interface CheckActivity {

@@ -19,6 +19,7 @@ from mcp.types import ToolAnnotations
 
 from myharmony.archive import Archive, ArchiveError
 from myharmony.ids import slug
+from myharmony.loader import BACKUPS, bridge_command, load
 
 INSTRUCTIONS = """\
 myharmony replaces a Logitech Harmony Hub. You change its setup for the owner, who
@@ -67,6 +68,13 @@ Infrared codes (describe_setup shows each device's missing_codes and the ir_devi
   this computer and pass its path instead. Such codes are unproven: offer to try them with
   test_command.
 - You never see or write codes yourself, only their format's name.
+
+Remotes (describe_setup lists them; the web page shows pictures of them):
+- They share the one setup: what a button does is saved on the activity, not the remote.
+  Short names and screen entries (save_activity) are for a remote's small screen.
+- Some can be loaded with the setup and then work without the server: describe_setup shows
+  their status. Changing the setup does not change such a remote: when it says "changed",
+  tell the owner and offer load_remote. It needs the remote on this computer's USB.
 """
 
 MAX_CODE_FILE = 1_000_000
@@ -143,7 +151,8 @@ def _dry(dry_run: bool) -> dict | None:
     return {"dry_run": "true"} if dry_run else None
 
 
-def build_server(api: Api, archive: Archive | None = None) -> MCPServer:
+def build_server(api: Api, archive: Archive | None = None, bridge: list[str] | None = None,
+                 backups: Path = BACKUPS) -> MCPServer:
     archive = archive or Archive()
     server = MCPServer("myharmony", instructions=INSTRUCTIONS)
 
@@ -158,9 +167,12 @@ def build_server(api: Api, archive: Archive | None = None) -> MCPServer:
         globals_ = await api.call("GET", "/api/global-buttons")
         remote = await api.call("GET", "/api/remote")
         ir_device = await api.call("GET", "/api/ir")
+        remotes = [{k: r[k] for k in ("id", "name", "activities", "load")}
+                   | {"screen_characters": r["screen"]["chars"] if r["screen"] else None}
+                   for r in (await api.call("GET", "/api/remotes"))["remotes"]]
         api.revision = devices["revision"]
         return {"simulate": remote["simulate"], "revision": devices["revision"],
-                "ir_device": ir_device,
+                "ir_device": ir_device, "remotes": remotes,
                 "devices": devices["devices"], "activities": activities["activities"],
                 "current_activity": activities["current"],
                 "global_buttons": globals_["global_buttons"],
@@ -327,6 +339,22 @@ def build_server(api: Api, archive: Archive | None = None) -> MCPServer:
         """Controls a real device (unless the server is in simulation mode): sends one
         command once. Only when the owner asks to try it."""
         return await api.call("POST", f"/api/devices/{device}/test", json={"command": command})
+
+    @server.tool(annotations=WRITE)
+    async def save_remote(id: str, activities: list[str] | None) -> dict[str, Any]:
+        """Which activities a remote has, and their order; null = all of them."""
+        return await api.call("PATCH", f"/api/remotes/{id}", json={"activities": activities},
+                              write=True)
+
+    @server.tool(annotations=DEVICES)
+    async def load_remote(id: str, dry_run: bool = False) -> dict[str, Any]:
+        """Writes the setup onto a real remote connected to this computer by USB, after a
+        backup, and checks it. Takes a minute or two. dry_run: build and check only, the
+        remote is not touched. Only when the owner asks for it. Tell the owner what it says,
+        above all what is not on the remote."""
+        said: list[str] = []
+        ok = await load(api.client, id, bridge or bridge_command(), backups, dry_run, said.append)
+        return {"ok": ok, "said": said}
 
     return server
 

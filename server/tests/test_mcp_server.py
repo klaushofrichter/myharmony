@@ -1,4 +1,6 @@
 import json
+import sys
+from pathlib import Path
 
 import httpx
 import pytest
@@ -48,7 +50,8 @@ async def test_tools_listed(server):
     assert names == {"describe_setup", "get_activity", "save_activity", "delete_activity",
                      "save_device", "set_global_button", "set_off_steps", "check", "history",
                      "undo", "restore", "start_activity", "press_button", "learn_command",
-                     "find_models", "import_codes", "test_command"}
+                     "find_models", "import_codes", "test_command", "save_remote",
+                     "load_remote"}
     tools = {t.name: t for t in await server.list_tools()}
     assert tools["start_activity"].description.startswith("Controls real devices")
     assert tools["describe_setup"].annotations.read_only_hint is True
@@ -226,3 +229,29 @@ async def test_screen_and_short_name(server):
     assert r["summary"] == "activity 'play_ps5' changed (short_name, screen)"
     got = (await call(server, "get_activity", id="play_ps5"))["activity"]
     assert got["short_name"] == "PS5" and got["screen"][0]["label"] == "Game"
+
+
+async def test_remotes_are_described_and_their_activities_saved(server):
+    setup = await call(server, "describe_setup")
+    remote = next(r for r in setup["remotes"] if r["id"] == "harmony-550")
+    assert remote["load"]["status"] == "never" and remote["screen_characters"] == 9
+    result = await call(server, "save_remote", id="harmony-550", activities=["play_ps5"])
+    assert result["revision"] != setup["revision"]
+    setup = await call(server, "describe_setup")
+    assert next(r for r in setup["remotes"] if r["id"] == "harmony-550")["activities"] == ["play_ps5"]
+
+
+async def test_load_remote_returns_only_what_was_said(app, tmp_path):
+    state = tmp_path / "bridge.json"
+    state.write_text(json.dumps({"remote": "old", "calls": [], "remotes": [
+        {"model": "Harmony 550", "skin": 41, "firmware": "2.6", "profile": "harmony-550"}]}))
+    bridge = [sys.executable, str(Path(__file__).with_name("fake_bridge.py")), str(state)]
+    async with http(app) as client:
+        server = build_server(Api(client), bridge=bridge, backups=tmp_path / "b")
+        result = await call(server, "load_remote", id="harmony-550", dry_run=True)
+        assert result.keys() == {"ok", "said"} and result["ok"]
+        assert "write" not in json.loads(state.read_text())["calls"]
+        result = await call(server, "load_remote", id="harmony-550")
+        assert result["ok"] and "identical" in result["said"][-1]
+        tools = {t.name: t for t in await server.list_tools()}
+    assert tools["load_remote"].annotations == tools["press_button"].annotations
