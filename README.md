@@ -23,6 +23,7 @@ No cloud, no Home Assistant required.
 | `web/` | Web app: iPhone remote and setup (Svelte) | MIT |
 | `firmware/` | ESP32 firmware: infrared now; Bluetooth keyboard and remote radio later | MIT |
 | `deploy/` | Example Kubernetes manifests — later | MIT |
+| `tools/afterglow-bridge/` | Loads a setup onto a Harmony 550; a separate program | GPL-3.0 |
 | `docs/` | Design and plans | MIT |
 
 ## Try it without hardware
