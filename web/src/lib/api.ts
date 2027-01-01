@@ -77,12 +77,26 @@ export async function login(secret: string): Promise<boolean> {
 // ---- response shapes (server/src/myharmony/api/app.py) ----
 
 export interface RunResult { ok: boolean; sent: string[]; error: string | null; warnings?: string[] }
-export interface ActivityRef { id: string; name: string }
+export interface ActivityRef { id: string; name: string; short_name: string | null }
 export interface RemoteInfo {
   simulate: boolean;
   current: string | null;
   activities: ActivityRef[];
   buttons: Record<string, { does: string; repeats: boolean }>;
+  screen: { label: string; does: string }[];
+  revision: string;
+}
+export interface ScreenInfo { columns: number; rows: number; chars: number; keys: string[] }
+/** server/src/myharmony/remotes/<id>/remote.json, and which activities it has. */
+export interface RemoteDescription {
+  id: string;
+  name: string;
+  notes: string;
+  buttons: { key: string; function: string; label: string }[];
+  fixed: { key: string; does: 'off' | 'activities' | 'page-back' | 'page-next' | 'none'; label: string }[];
+  screen: ScreenInfo | null;
+  loader: { kind: string; profile: string } | null;
+  activities: string[];
 }
 export interface CheckActivity {
   id: string; name: string;

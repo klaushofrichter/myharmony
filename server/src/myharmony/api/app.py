@@ -178,7 +178,8 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
         return {"simulate": simulate, "current": current,
                 "activities": [{"id": k, "name": a.name, "short_name": a.short_name}
                                for k, a in cfg.activities.items()],
-                "buttons": buttons, "screen": screen_entries(cfg, current)}
+                "buttons": buttons, "screen": screen_entries(cfg, current),
+                "revision": service.revision}
 
     @app.get("/api/ir", dependencies=auth)
     async def ir_status():

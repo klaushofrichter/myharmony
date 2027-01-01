@@ -93,6 +93,26 @@ describe('bindButton', () => {
     });
   });
 
+  it('aria-disabled counts as disabled, for keys that are drawings', () => {
+    el.setAttribute('aria-disabled', 'true');
+    bindButton(el, 'Mute', false, (e) => sent.push(e));
+    fire(el, 'pointerdown');
+    fire(el, 'pointerup');
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(sent).toEqual([]);
+  });
+
+  it.each(['Enter', ' '])('the key "%s" is one press, also when it repeats', (key) => {
+    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    bindButton(g, 'VolumeUp', true, (e) => sent.push(e));
+    const first = new KeyboardEvent('keydown', { key, cancelable: true });
+    g.dispatchEvent(first);
+    g.dispatchEvent(new KeyboardEvent('keydown', { key, repeat: true }));
+    g.dispatchEvent(new KeyboardEvent('keydown', { key: 'x' }));
+    expect(sent).toEqual(['press']);
+    expect(first.defaultPrevented).toBe(true); // the space bar must not scroll the page
+  });
+
   it('unbind removes the listeners and releases a running hold', () => {
     const off = bindButton(el, 'VolumeUp', true, (e) => sent.push(e));
     fire(el, 'pointerdown');
