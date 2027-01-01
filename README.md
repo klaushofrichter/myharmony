@@ -24,7 +24,10 @@ No cloud, no Home Assistant required.
 | `firmware/` | ESP32 firmware: infrared now; Bluetooth keyboard and remote radio later | MIT |
 | `deploy/` | Example Kubernetes manifests — later | MIT |
 | `tools/afterglow-bridge/` | Loads a setup onto a Harmony 550; a separate program | GPL-3.0 |
-| `docs/` | Design and plans | MIT |
+| `docs/` | Design, plans, and guides for extending it | MIT |
+
+To add a remote, a device or a driver, or to let an agent do it, start with
+[AGENTS.md](AGENTS.md).
 
 ## Try it without hardware
 
@@ -43,6 +46,25 @@ Open `http://<this-computer>:8080` on the phone, log in with the secret, and use
 Share → Add to Home Screen. `MYHARMONY_BIND=0.0.0.0` makes it reachable from the
 LAN; leave it out to keep it on this computer only. `MYHARMONY_COOKIE_SECURE=0` is
 only for plain HTTP like this; the deployed server uses HTTPS.
+
+## The Remote page, and loading a real remote
+
+The Remote tab shows a picture of a remote. In "Use", a click sends the command; in
+"Customize", it changes what the key does, for this app and every remote.
+
+A Harmony 550 can carry the setup itself and then works without the server. Connect it
+to the computer by USB and ask Claude to *"load my Harmony 550"*, or run:
+
+```bash
+tools/load-remote harmony-550 --dry-run   # build and check only
+tools/load-remote harmony-550
+```
+
+It needs `MYHARMONY_URL` and `MYHARMONY_SECRET_FILE` (see below). It backs up what is on
+the remote to `~/.local/share/myharmony/backups/`, writes, reads the remote back and
+compares. `--restore <backup>` puts an old state back. The first run downloads
+[Afterglow](https://github.com/harmonic-afterglow/afterglow), a separate GPL program that does the
+writing.
 
 ## Development
 
