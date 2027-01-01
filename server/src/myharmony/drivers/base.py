@@ -29,27 +29,31 @@ class Driver(Protocol):
 
 
 class DriverRegistry:
-    def __init__(self, drivers: Iterable[Driver], fallback: Driver | None = None):
-        """fallback (simulation mode) takes any command the device has but no driver maps."""
+    def __init__(self, drivers: Iterable[Driver], simulated: Driver | None = None):
+        """simulated (simulation mode) replaces every driver: it takes any command a device
+        has, and no registered driver is ever used."""
         self._drivers = {d.name: d for d in drivers}
-        self.fallback = fallback
+        self.simulated = simulated
 
     def resolve(self, device_id: str, device: Device, command: str) -> tuple[Driver, dict[str, Any]]:
         """First driver in the device's preference order that is registered and maps the command."""
         mapping = device.commands.get(command, {})
-        for name in device.drivers:
-            drv = self._drivers.get(name)
-            if drv is not None and name in mapping:
-                return drv, mapping[name]
-        if self.fallback is not None and command in device.commands:
-            first = device.drivers[0] if device.drivers else ""
-            return self.fallback, mapping.get(first, {})
+        if self.simulated is not None:
+            if command in device.commands:
+                first = device.drivers[0] if device.drivers else ""
+                return self.simulated, mapping.get(first, {})
+        else:
+            for name in device.drivers:
+                drv = self._drivers.get(name)
+                if drv is not None and name in mapping:
+                    return drv, mapping[name]
         raise DriverError(f"no driver for {device_id}.{command}")
 
     def state_drivers(self, device: Device) -> list[Driver]:
+        if self.simulated is not None:
+            return []
         return [d for n in device.drivers if (d := self._drivers.get(n)) is not None]
 
     def assumes_state(self, device: Device) -> bool:
-        """Simulation mode with no driver that can report this device's state: waits on it
-        count as reached."""
-        return self.fallback is not None and not self.state_drivers(device)
+        """Simulation mode: no real state to wait for, so waits count as reached."""
+        return self.simulated is not None

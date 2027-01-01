@@ -77,7 +77,7 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
     web_dir: the built web app, served without login (the API keeps its auth)."""
     config_path, state_path = Path(config_path), Path(state_path)
     config = load_config(config_path) if config_path.exists() else Config(devices={})
-    registry = DriverRegistry(drivers, fallback=SimulatedDriver() if simulate else None)
+    registry = DriverRegistry(drivers, simulated=SimulatedDriver() if simulate else None)
     executor = Executor(config, registry, StateStore.load(state_path))
     history = History(config_path.with_name(config_path.name + ".history"))
     service = ConfigService(config_path, executor, history)
