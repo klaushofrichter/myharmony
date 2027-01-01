@@ -69,9 +69,9 @@ remote, which has no screen and cannot be loaded.
   TV Audio = the LG's own apps.
 - Afterglow can put several steps with waits on a button, on a screen entry and at the start of
   an activity (read in its code; single steps, and start steps, have been tried on the 550).
-- The PS5's menus follow the LG's arrow and OK codes over HDMI-CEC. The LG's Back does
-  nothing there. Whether Exit works as "back", and whether the PS5 sleeps when the Denon
-  turns off 5 s after the LG, is **being tested by the owner**.
+- The PS5's menus follow the LG's arrow, OK and Back codes over HDMI-CEC. The LG's Exit does
+  nothing there. So on the PS5 activity, Menu, Exit and Back all send the LG's Back. Whether
+  the PS5 sleeps when the Denon turns off 5 s after the LG is **being tested by the owner**.
 - The 550's screen shows four entries per page, two by two, each with a key beside it; about
   9 characters of each fit. Two arrow keys below it turn the page. Power, Activities, Devices,
   Help, Glow, Sound, Picture and Clear cannot be assigned (Afterglow offers no function for them).
@@ -191,9 +191,9 @@ it always starts in Use.
  [Simple] [Harmony 550] [Smart Control]        Use | Customize
  ┌──────────────┐   Customize: PS5 ▾
  │  Apple TV    │   Menu
- │  PS5         │   Does:  LG TV – Exit          (own)
+ │  PS5         │   Does:  LG TV – Back          (own)
  │  Smart TV    │   [Device ▾] [Command ▾]  [+ step]
- │  ▲ ◀ OK ▶ ▼  │   [Back to default: LG TV – Menu]
+ │  ▲ ◀ OK ▶ ▼  │   [Reset to default: nothing]
  │  Vol   Ch    │   [Save]
  └──────────────┘   Not on the 550 yet: PS5, LG TV
 ```
@@ -282,9 +282,6 @@ Each part is useful alone and is its own pull request.
 3. Customize mode.
 4. Export and loading the 550.
 5. Guides. The check and `add-a-remote.md` come with part 2.
-
-Needed from the owner: whether the LG's Exit works as "back" on the PS5 (part 1; if not, the PS5's Menu
-button stays without a function).
 
 ## Left to the builder
 
