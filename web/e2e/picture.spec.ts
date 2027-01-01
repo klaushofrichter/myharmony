@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { login, sent, startActivity, test } from './helpers';
+import { counter, login, sent, startActivity, test } from './helpers';
 
 const key = (page: Page, name: string) => page.locator(`[data-key="${name}"]`);
 
@@ -35,7 +35,7 @@ for (const [remote, title] of [['Harmony 550', 'Harmony 550'], ['Smart Control',
     await login(page);
     await startActivity(page, 'Watch Apple TV');
     await choose(page, remote);
-    const count = async () => (await sent(page)).filter((s) => s === 'avr: VolumeUp').length;
+    const count = await counter(page, 'avr: VolumeUp');
     const before = await count();
     await key(page, 'volume-up').hover();
     await page.mouse.down();

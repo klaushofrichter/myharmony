@@ -32,3 +32,9 @@ export async function sent(page: Page): Promise<string[]> {
   return [...Array<string>(total - entries.length).fill(''),
           ...entries.map((e: { device: string; command: string }) => `${e.device}: ${e.command}`)];
 }
+
+/** Counts a command from now on. (The log drops old entries, so counting all of them is wrong.) */
+export async function counter(page: Page, what: string): Promise<() => Promise<number>> {
+  const start = (await sent(page)).length;
+  return async () => (await sent(page)).slice(start).filter((s) => s === what).length;
+}
