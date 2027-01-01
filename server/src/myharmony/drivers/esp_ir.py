@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import asdict
 from typing import Any
 
@@ -9,7 +10,14 @@ from myharmony.drivers.base import DriverError
 from myharmony.ir import codes
 from myharmony.ir.link import IrLink, LinkError
 
+DENON = 0x3254  # its manufacturer number in Kaseikyo codes, which others use too
 ANSWER_S = 3  # on top of the time the signal itself takes
+
+
+def _press_again(action: dict[str, Any]) -> bool:
+    """Denon receivers speed up while a signal goes on: +4 dB nine times a second. So holding is
+    separate presses, 0.5 dB each, with a real pause between them: at least 65 ms."""
+    return action.get("protocol") == "denon" or action.get("vendor") == DENON
 
 
 class EspIrDriver:
@@ -38,11 +46,15 @@ class EspIrDriver:
 
     async def send(self, device_id: str, action: dict[str, Any], *, command: str) -> None:
         await self._play("ir.send", device_id, action, command, count=0)
+        if _press_again(action):  # the IR device answers before it has finished
+            await asyncio.sleep(sum(codes.encode(action).intro) / 1e6)
 
     async def get_state(self, device_id: str) -> dict[str, str] | None:
         return None
 
     async def hold_start(self, device_id: str, action: dict[str, Any], *, command: str) -> bool:
+        if _press_again(action):
+            return False
         await self._play("ir.hold", device_id, action, command)
         return True
 

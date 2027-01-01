@@ -1,6 +1,7 @@
 """The esp_ir driver: stored codes become signals on the IR device."""
 
 import asyncio
+import itertools
 
 import pytest
 from fake_board import FakeBoard
@@ -110,3 +111,31 @@ def test_problems():
 async def test_without_a_device_sending_is_an_error():
     with pytest.raises(DriverError):
         await EspIrDriver(None).send("avr", CODE, command="Mute")
+
+
+KASEIKYO = {"protocol": "kaseikyo", "genre1": 4, "genre2": 1, "data": 5, "id": 0}
+
+
+@pytest.mark.parametrize("code", [{"protocol": "denon", "address": 2, "command": 79},
+                                  KASEIKYO | {"vendor": 0x3254}])
+async def test_holding_a_denon_button_is_separate_presses(rig, code):
+    """Held without a break, an AVR-X2700H raises the volume by 4 dB nine times a second.
+    It takes presses for separate ones if they start at least 200 ms apart."""
+    board, _link, ex = rig
+    times = []
+    board.played = type("Log", (list,), {"append": lambda self, x: (
+        times.append(asyncio.get_running_loop().time()), list.append(self, x))})()
+    ex.config.devices["avr"].commands["VolumeUp"]["esp_ir"] = code
+    assert (await ex.button_down("VolumeUp")).ok
+    await until(lambda: len(board.played) >= 3)
+    assert (await ex.button_up("VolumeUp")).ok
+    assert {kind for kind, _ in board.played} == {"send"}
+    assert min(b - a for a, b in itertools.pairwise(times)) >= 0.2
+
+
+async def test_others_with_denons_kind_of_code_hold_as_usual(rig):
+    board, _link, ex = rig
+    ex.config.devices["avr"].commands["VolumeUp"]["esp_ir"] = KASEIKYO | {"vendor": 0x2002}
+    await ex.button_down("VolumeUp")
+    await ex.button_up("VolumeUp")
+    assert [kind for kind, _ in board.played] == ["hold"]
