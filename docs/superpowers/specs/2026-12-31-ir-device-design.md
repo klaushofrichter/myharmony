@@ -1,6 +1,6 @@
 # IR device: design
 
-Status: draft, waiting for the owner's approval. Builds on
+Status: design approved by owner, 2026-12-31. Builds on
 `2026-12-15-myharmony-design.md` (§5.1, §8) and changes two points of it, marked
 **[changes 2026-12-15]**. "My call" marks a decision the builder took.
 
