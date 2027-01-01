@@ -28,6 +28,9 @@ jobs:
           pip install -e '.[dev]'
           ruff check .
           pytest -q
+          # the installed package must bring the remotes' files along
+          pip wheel --quiet --no-deps --wheel-dir /tmp/wheel .
+          unzip -l /tmp/wheel/*.whl | grep -q 'remotes/harmony-550/drawing.svg'
           # pip-audit has no severity threshold: any known advisory fails. An
           # unfixable one goes in as --ignore-vuln <ID> with a reason and a date.
           pip-audit --skip-editable
