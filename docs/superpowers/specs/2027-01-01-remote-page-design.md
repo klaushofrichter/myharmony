@@ -67,6 +67,8 @@ remote, which has no screen and cannot be loaded.
   Denon AVR-X2700H, and 16 of 19 of the Apple TV 4K. The other three fit `raw`.
 - All sources enter the LG on HDMI 2. Denon inputs: Media Player = Apple TV, 8K = PS5,
   TV Audio = the LG's own apps.
+- Afterglow can put several steps with waits on a button, on a screen entry and at the start of
+  an activity (read in its code; single steps, and start steps, have been tried on the 550).
 - The PS5's menus follow the LG's arrow and OK codes over HDMI-CEC. The LG's Back does
   nothing there. Whether Exit works as "back", and whether the PS5 sleeps when the Denon
   turns off 5 s after the LG, is **being tested by the owner**.
@@ -111,7 +113,7 @@ remote, which has no screen and cannot be loaded.
 | `activities.<id>.short_name` | name on small screens; default is `name`, cut to fit |
 | `activities.<id>.screen` | ordered list of `{label, steps}`: entries on the remote's screen while the activity runs. The phone app shows them too |
 | `devices.<id>.power.off_delay_ms` | wait this long after the other devices before turning this one off; default 0 |
-| `remotes.<id>.activities` | which activities the remote gets, in order; default is all |
+| `remotes.<id>.activities` | which activities the remote gets, in order, in the picture and when loaded; default is all |
 
 - Labels and short names may be any length up to 40 characters. Too long for a remote is a
   warning, in the page as you type and in `check`, not an error: another remote may show more.
@@ -120,8 +122,8 @@ remote, which has no screen and cannot be loaded.
   addition.
 - Off order: the planner sends power-off commands sorted by `off_delay_ms`, with a delay step for
   each difference. This applies when turning everything off and when switching activities. It
-  is for the Denon, which carries the LG's "sleep" message to the PS5. If the owner's test shows
-  that it does not help, the field is left out of this step.
+  is for the Denon, which carries the LG's "sleep" message to the PS5. The plan keeps it as
+  a separate task at the end of part 4, done only if the owner's test shows that it helps.
 
 ## Server
 
@@ -136,20 +138,34 @@ remote, which has no screen and cannot be loaded.
   `If-Match`, so validation, history and undo work as they do today. A `409` shows
   "changed elsewhere" and reloads.
 - `GET /api/remotes/{id}/export`: a self-contained JSON for a loader: the chosen activities with
-  their power, inputs, resolved buttons, screen entries and off order; the devices with their
-  infrared codes and, per code, its timings from `codes.encode`. A step that cannot be sent as
-  infrared (another driver, or no code) is left out and listed in `left_out` with its reason.
+  their power, inputs, `on_start`, resolved buttons, screen entries and off order; the devices with their
+  infrared codes and, per code, its timings from `codes.encode`. A button or screen entry with
+  any step the remote cannot do (another driver, no code, `wait_for`) is left out **as a
+  whole**, never shortened, and listed in `left_out` with the reason. In `on_start`, the
+  step alone is left out and listed, as the rest of the activity is still useful. Global
+  buttons and `off_steps` are always listed there: the 550 starts activities from its own screen and
+  has no steps for "off".
   It carries `fingerprint`, a hash of its content.
-- `POST /api/remotes/{id}/loaded {fingerprint}`: the loader reports success. The state file keeps
-  the fingerprint and time. Load status is `never`, `current` or `changed`, by comparing it
-  with the export's present fingerprint; an edit that does not concern the 550 does not make it
-  "changed".
-- **The 550 acts without the server.** The server cannot know that the 550 turned the TV on or
-  switched an input. So once a remote with a loader has been loaded, starting an activity
-  sends every power-on with its own "on" command, and every input, even if the
-  server believes they are set. Devices with only a power toggle are still left alone.
-  The cost is that starting an activity always includes the warm-up wait. *My call*, until
-  the server can ask the devices themselves.
+  The export also has `parts`: a hash per activity, device and the off order.
+- `POST /api/remotes/{id}/loaded {fingerprint, parts}`: the loader reports success; the state file
+  keeps both, and the time. Load status is `never`, `current`, `changed` or `unknown`. For
+  `changed` it names the parts that differ ("PS5, LG TV"); it does not count edits. An edit
+  that does not concern the 550 does not make it "changed". No codes are stored in the state.
+- `PATCH /api/remotes/{id} {activities}` changes the list in the setup, like the other edits
+  (`If-Match`, history, undo). Deleting an activity removes it from these lists and says so, as
+  it does for global buttons. Claude gets the same through a `save_remote` tool.
+- **The 550 acts without the server.** The server cannot know what the 550 turned on, off or
+  switched. So once a remote with a loader has been loaded, its memory of power and inputs
+  counts as unknown for planning (*my call*, until the server can ask the devices themselves):
+  - Starting an activity sends every power-on and input it needs, every power-off for devices
+    it does not use, and always its `on_start` steps, also when it is believed to be running.
+  - "Off" sends every power-off and the `off_steps`.
+  - Only separate "on" and "off" commands are sent. A device with only a power toggle is left
+    alone, and the result says so in a warning.
+  - Cost: starting an activity always includes the warm-up wait.
+  - After the 550 started something, the page shows no running activity. Each activity in the
+    list then has "already running": `POST /api/activities/{id}/assume` makes it the current one
+    and sends nothing.
 
 ## Codes for LG, Denon and Apple TV
 
@@ -176,7 +192,7 @@ it always starts in Use.
  │  Smart TV    │   [Device ▾] [Command ▾]  [+ step]
  │  ▲ ◀ OK ▶ ▼  │   [Back to default: LG TV – Menu]
  │  Vol   Ch    │   [Save]
- └──────────────┘   Harmony 550: 2 changes not loaded
+ └──────────────┘   Not on the 550 yet: PS5, LG TV
 ```
 
 - **Use.** A click runs the function through the existing button endpoint, with the existing
@@ -185,7 +201,8 @@ it always starts in Use.
   `off` turns everything off and `activities` shows the list. Nothing is sent in Customize.
 - **Customize.** Choose an activity, click a key: what it does, and why. Pick a device and a
   command, or several steps with waits, or reset to the default. Clicking the screen area
-  edits the short name and the entries: label, steps, order. A counter shows what fits.
+  edits the short name and the entries: label, steps, order. A counter shows what fits. With no
+  activity chosen, it edits which activities the remote has, and their order.
   Steps that the chosen remote cannot send itself are marked "app only" when it has a loader.
 - On a phone the editor opens below the picture. Every key has a name for screen readers and
   works with the keyboard.
@@ -204,7 +221,9 @@ background helper that the page could talk to would be one more thing to install
 3. Check that exactly one Harmony 550 is connected. Save what is on it to
    `~/.local/share/myharmony/backups/`, and keep every backup. No backup, no write.
 4. Write, read back, compare. Report `loaded` only if it is identical.
-5. `--restore <backup>` puts a saved file back.
+5. `--restore <backup>` puts a saved file back. Each backup has a note beside it with the
+   fingerprint and parts it was loaded from, which are reported again; for a backup without one the
+   status becomes `unknown`.
 
 - **License.** The bridge that calls Afterglow's Python code lives in `tools/afterglow-bridge/`
   with its own GPL-3.0 license file. The MIT side starts it as a separate program and exchanges
@@ -239,6 +258,18 @@ background helper that the page could talk to would be one more thing to install
   the setup's codes; (2) the T-Embed controls LG, Denon and Apple TV, at a time the owner
   picks; (3) a button changed in the page works on the 550 after loading.
 
+## Sources, pinned
+
+- Archive: `github.com/harmonic-afterglow/harmony-ir-archive`, read through its static JSON API
+  (`https://harmonic-afterglow.github.io/harmony-ir-archive/api/v1`: manufacturer list, device by
+  id, command set by hash). `pronto` and `prontoRepeat` are Pronto hex: carrier and timings. The
+  repository commit checked on 2027-01-01 is `9a8b5e75bf53cbc201cc98ae344b247c85e1e566`. Records used: LG `OLED77CXPUA`, Denon
+  `AVR-X2700H`, Apple `Apple TV (4K /5th generation)`.
+- Afterglow: `github.com/harmonic-afterglow/afterglow`, commit
+  `42db55a08f0ff6289358ca06e686da09374101ff` (0.3.0). Its USB library (`libconcord`) comes from
+  `afterglow-dump-macos-arm64.zip` of Afterglow Dump 0.3.2, SHA-256
+  `87694d00f6e942cc160a9a7f571b6f19587039065154aac36cce99553dc1e24f`.
+
 ## Order of work
 
 Each part is useful alone and is its own pull request.
@@ -249,8 +280,9 @@ Each part is useful alone and is its own pull request.
 4. Export and loading the 550.
 5. Guides. The check and `add-a-remote.md` come with part 2.
 
-Needed from the owner: a photo of the 550, straight from the front. Part 2 can start with the Smart
-Control.
+Needed from the owner: a photo of the 550, straight from the front (part 2 starts with the Smart
+Control), and whether the LG's Exit works as "back" on the PS5 (part 1; if not, the PS5's Menu
+button stays without a function).
 
 ## Left to the builder
 
