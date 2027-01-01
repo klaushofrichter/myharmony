@@ -2,12 +2,13 @@ import asyncio
 
 from conftest import FIX
 
-from myharmony.config.model import CommandStep, WaitForStep
+from myharmony.config.model import CommandStep, Config, WaitForStep
 from myharmony.config.store import load_config
 from myharmony.drivers.base import DriverError, DriverRegistry
 from myharmony.drivers.fake import FakeDriver
 from myharmony.engine.executor import Executor
 from myharmony.engine.state import Loaded, StateStore
+from myharmony.simulate import switch_lines
 
 
 def make(**driver_kw):
@@ -455,3 +456,15 @@ async def test_an_activity_that_vanished_while_the_server_was_off():
     assert ex.current is None
     assert (await ex.fix()).ok
     assert (await ex.press("VolumeUp")).sent == []
+
+
+async def test_an_input_is_chosen_again_after_an_activity_without_one(basic_raw):
+    """In "Smart TV" the owner opens the TV's own apps, so the TV may show anything."""
+    basic_raw["activities"]["smart_tv"] = {"name": "Smart TV", "devices": {"tv": {"power": "on"}}}
+    basic_raw["devices"]["avr"]["power"]["warmup_ms"] = 0
+    cfg = Config.model_validate(basic_raw)
+    ex = Executor(cfg, DriverRegistry([FakeDriver()]), StateStore(None))
+    for activity in ("watch_appletv", "smart_tv"):
+        assert (await ex.start_activity(activity)).ok
+    assert "tv: InputHdmi2" in switch_lines(cfg, "smart_tv", "watch_appletv")
+    assert "tv.InputHdmi2" in (await ex.start_activity("watch_appletv")).sent

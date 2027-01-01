@@ -215,6 +215,9 @@ class Executor:
         resend = bool(self.state.loaded)
         plan = plan_switch(self.config, self.state.all(), target, include_extras=not same,
                            resend=resend)
+        for device, wanted in (self.config.activities[target].devices if target else {}).items():
+            if wanted.power == "on" and wanted.input is None:
+                self.state.set(device, input=None)  # may show anything from now on
         result = await self._run(plan)
         if resend:
             result.warnings += [f"{name} was left alone: it has only a power toggle"
