@@ -50,7 +50,8 @@ def yaml_diff(before: Config, after: Config) -> str:
 def devices_used(activity: Activity) -> set[str]:
     """Every device an activity mentions: targets, roles and steps."""
     used = set(activity.devices) | set(activity.roles.values())
-    for steps in (activity.on_start, *activity.buttons.values()):
+    for steps in (activity.on_start, *activity.buttons.values(),
+                  *(entry.steps for entry in activity.screen)):
         used |= {s.device for s in steps if not isinstance(s, DelayStep)}
     return used
 
@@ -86,6 +87,7 @@ def summarize(before: Config, after: Config) -> str:
             parts.append(f"global button '{button}' removed")
         elif before.global_buttons.get(button) != target:
             parts.append(f"global button '{button}' set to '{target}'")
+    parts += _section("remote", before.remotes, after.remotes)
     if before.off_steps != after.off_steps:
         parts.append("off steps changed")
     return "; ".join(parts) or "no change"
@@ -104,6 +106,7 @@ def device_uses(config: Config, dev_id: str) -> list[str]:
         if in_steps(act.on_start):
             uses.append(f"{where} on_start")
         uses += [f"{where} button '{b}'" for b, steps in act.buttons.items() if in_steps(steps)]
+        uses += [f"{where} screen '{e.label}'" for e in act.screen if in_steps(e.steps)]
     if in_steps(config.off_steps):
         uses.append("off_steps")
     return uses

@@ -176,18 +176,22 @@ def build_server(api: Api, archive: Archive | None = None) -> MCPServer:
                             id: str | None = None, devices: dict | None = None,
                             roles: dict | None = None, on_start: list | None = None,
                             buttons: dict | None = None,
+                            short_name: str | None = None, screen: list | None = None,
                             dry_run: bool = False) -> dict[str, Any]:
         """Create an activity, or change one.
 
         create: a new activity; `id` defaults to one made from `name`. Refused if the id
         exists. devices: {device_id: {power: "on"|"off", input?: input_name}}.
         roles: {role: device_id}. on_start: steps. buttons: {button: steps}.
+        short_name: for a remote's small screen. screen: entries on that screen while the
+        activity runs, [{label, steps}] (replaces the whole list).
         update: change an existing activity by `id`; only the fields given are replaced
         (renaming keeps the id). dry_run: check and preview without saving."""
         if mode == "create":
             act_id = id or slug(name)
             body = {"name": name, "devices": devices or {}}
-            for key, value in (("roles", roles), ("on_start", on_start), ("buttons", buttons)):
+            for key, value in (("roles", roles), ("on_start", on_start), ("buttons", buttons),
+                               ("short_name", short_name), ("screen", screen)):
                 if value is not None:
                     body[key] = value
             result = await api.call("PUT", f"/api/activities/{act_id}", json=body, write=True,
@@ -198,7 +202,8 @@ def build_server(api: Api, archive: Archive | None = None) -> MCPServer:
             act_id = id
             body = {"name": name}
             for key, value in (("devices", devices), ("roles", roles),
-                               ("on_start", on_start), ("buttons", buttons)):
+                               ("on_start", on_start), ("buttons", buttons),
+                               ("short_name", short_name), ("screen", screen)):
                 if value is not None:
                     body[key] = value
             result = await api.call("PATCH", f"/api/activities/{act_id}", json=body,

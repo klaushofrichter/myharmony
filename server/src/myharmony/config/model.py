@@ -92,12 +92,27 @@ class DeviceTarget(_Model):
     input: str | None = None
 
 
+Label = Annotated[str, Field(min_length=1, max_length=40)]
+
+
+class ScreenEntry(_Model):
+    """One line on a remote's screen while the activity runs."""
+    label: Label
+    steps: list[Step]
+
+
+class RemoteSetup(_Model):
+    activities: list[str] | None = None  # in the remote's order; None = all
+
+
 class Activity(_Model):
     name: str
+    short_name: Label | None = None  # for small screens
     devices: dict[str, DeviceTarget]
     roles: dict[str, str] = {}
     on_start: list[Step] = []
     buttons: dict[str, list[Step]] = {}
+    screen: list[ScreenEntry] = []
 
 
 OFF = "off"  # activity id / global-button target meaning "everything off"
@@ -109,6 +124,7 @@ class Config(_Model):
     activities: dict[str, Activity] = {}
     global_buttons: dict[str, str] = {}
     off_steps: list[Step] = []
+    remotes: dict[str, RemoteSetup] = {}
 
     @model_validator(mode="after")
     def _check_references(self) -> Config:
@@ -157,12 +173,21 @@ class Config(_Model):
                 if button not in BUTTONS:
                     p.append(f"{where}: unknown button '{button}'")
                 p += self._step_problems(f"{where} button '{button}'", steps)
+            for entry in act.screen:
+                p += self._step_problems(f"{where} screen '{entry.label}'", entry.steps)
         for button, target in self.global_buttons.items():
             if button not in BUTTONS:
                 p.append(f"global_buttons: unknown button '{button}'")
             if target != OFF and target not in self.activities:
                 p.append(f"global_buttons '{button}': unknown activity '{target}'")
         p += self._step_problems("off_steps", self.off_steps)
+        for remote_id, remote in self.remotes.items():
+            listed = remote.activities or []
+            for act_id in dict.fromkeys(listed):
+                if act_id not in self.activities:
+                    p.append(f"remote '{remote_id}': unknown activity '{act_id}'")
+                elif listed.count(act_id) > 1:
+                    p.append(f"remote '{remote_id}': activity '{act_id}' is listed twice")
         return p
 
     def _step_problems(self, where: str, steps: list) -> list[str]:

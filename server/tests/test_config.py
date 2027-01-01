@@ -5,7 +5,12 @@ import yaml
 from conftest import FIX
 
 from myharmony.config.model import Config, ConfigError, missing_codes
-from myharmony.config.store import load_config, save_config, validate_raw
+from myharmony.config.store import (
+    dump_config_yaml,
+    load_config,
+    save_config,
+    validate_raw,
+)
 
 
 def write(tmp_path, raw):
@@ -134,3 +139,43 @@ def test_bad_code_is_refused_without_its_values(basic_raw):
     text = str(e.value)
     assert "device 'avr' command 'PowerOn'" in text and "missing command" in text
     assert "77" not in text
+
+
+def with_screen(raw, *entries, **fields):
+    raw["activities"]["play_ps5"] |= {"screen": list(entries)} | fields
+    return raw
+
+
+GAME = {"label": "Game", "steps": [{"device": "avr", "command": "InputGame"}]}
+
+
+def test_screen_entries_short_names_and_remotes(basic_raw):
+    raw = with_screen(basic_raw, GAME, short_name="PS5")
+    raw["remotes"] = {"harmony-550": {"activities": ["play_ps5"]}, "other": {}}
+    cfg = validate_raw(raw)
+    act = cfg.activities["play_ps5"]
+    assert act.short_name == "PS5" and act.screen[0].steps[0].command == "InputGame"
+    assert cfg.remotes["harmony-550"].activities == ["play_ps5"]
+    assert cfg.remotes["other"].activities is None
+
+
+def test_an_older_setup_stays_as_it_is():
+    text = dump_config_yaml(load_config(FIX / "config-basic.yaml"))
+    assert not any(word in text for word in ("remotes", "screen", "short_name"))
+
+
+@pytest.mark.parametrize(("change", "problem"), [
+    (lambda r: with_screen(r, GAME | {"label": ""}), "at least 1 character"),
+    (lambda r: with_screen(r, GAME | {"label": "x" * 41}), "at most 40 characters"),
+    (lambda r: with_screen(r, short_name="x" * 41), "at most 40 characters"),
+    (lambda r: with_screen(r, GAME | {"steps": [{"device": "no", "command": "A"}]}),
+     "activity 'play_ps5' screen 'Game': unknown device 'no'"),
+    (lambda r: with_screen(r, GAME | {"steps": [{"device": "avr", "command": "A"}]}),
+     "activity 'play_ps5' screen 'Game': unknown command 'avr.A'"),
+    (lambda r: r | {"remotes": {"x": {"activities": ["no"]}}},
+     "remote 'x': unknown activity 'no'"),
+    (lambda r: r | {"remotes": {"x": {"activities": ["play_ps5", "play_ps5"]}}},
+     "remote 'x': activity 'play_ps5' is listed twice")])
+def test_problems_of_screens_and_remotes(basic_raw, change, problem):
+    with pytest.raises(ConfigError, match=problem):
+        validate_raw(change(basic_raw))

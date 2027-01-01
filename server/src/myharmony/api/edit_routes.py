@@ -132,7 +132,12 @@ def add_edit_routes(app: FastAPI, service: ConfigService, auth: list) -> None:
             gone = [b for b, target in buttons.items() if target == act_id]
             for b in gone:
                 del buttons[b]
-            return [f"global button '{b}' removed" for b in gone]
+            notes = [f"global button '{b}' removed" for b in gone]
+            for remote_id, remote in raw.get("remotes", {}).items():
+                if act_id in (remote.get("activities") or []):
+                    remote["activities"].remove(act_id)
+                    notes.append(f"removed from remote '{remote_id}'")
+            return notes
         return await service.write(change, **write_params(request))
 
     # ---- devices -------------------------------------------------------------

@@ -216,3 +216,13 @@ async def test_codes_by_brand_and_model(app):
                 await call(claude, "import_codes", **bad)
         with pytest.raises(ToolError, match="no brand"):
             await call(claude, "find_models", manufacturer="qqqq", text="x")
+
+
+async def test_screen_and_short_name(server):
+    await call(server, "describe_setup")
+    screen = [{"label": "Game", "steps": [{"device": "avr", "command": "InputGame"}]}]
+    r = await call(server, "save_activity", mode="update", id="play_ps5", name="Play PS5",
+                   short_name="PS5", screen=screen)
+    assert r["summary"] == "activity 'play_ps5' changed (short_name, screen)"
+    got = (await call(server, "get_activity", id="play_ps5"))["activity"]
+    assert got["short_name"] == "PS5" and got["screen"][0]["label"] == "Game"

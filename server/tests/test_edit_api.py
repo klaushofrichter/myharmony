@@ -2,6 +2,7 @@ import json
 
 import httpx
 import pytest
+import yaml
 from conftest import FIX
 
 from myharmony.api.app import create_app
@@ -384,3 +385,25 @@ async def test_full_setup_keeps_the_codes_and_devices_list_missing_ones(client):
     assert "address: 4" in (await client.get("/api/config")).text
     devices = {d["id"]: d for d in (await client.get("/api/devices")).json()["devices"]}
     assert devices["tv"]["missing_codes"] == ["Later"] and devices["avr"]["missing_codes"] == []
+
+
+async def test_deleting_an_activity_removes_it_from_remotes(client, paths):
+    setup = yaml.safe_load((await client.get("/api/config")).text)
+    setup["remotes"] = {"harmony-550": {"activities": ["play_ps5", "watch_appletv"]}, "b": {}}
+    assert (await client.put("/api/config", content=yaml.safe_dump(setup))).status_code == 200
+    r = await client.delete("/api/activities/play_ps5")
+    assert r.status_code == 200 and r.json()["notes"] == ["removed from remote 'harmony-550'"]
+    after = yaml.safe_load((await client.get("/api/config")).text)
+    assert after["remotes"] == {"harmony-550": {"activities": ["watch_appletv"]}, "b": {}}
+
+
+async def test_device_used_only_on_a_screen_cannot_be_deleted(client):
+    await client.put("/api/devices/spare", json={"name": "S", "drivers": ["fake"],
+                                                 "commands": {"Go": {"fake": {}}}})
+    entry = {"label": "Apps", "steps": [{"device": "spare", "command": "Go"}]}
+    r = await client.patch("/api/activities/play_ps5", json={"screen": [entry]})
+    assert r.status_code == 200 and "play_ps5" in r.json()["affected_activities"]
+    r = await client.delete("/api/devices/spare")
+    assert r.json()["problems"] == ["device 'spare' is used by activity 'play_ps5' screen 'Apps'"]
+    used = (await client.get("/api/devices/spare")).json()["used_by"]
+    assert used == ["play_ps5"]

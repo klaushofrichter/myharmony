@@ -83,6 +83,14 @@ def button_actions(config: Config, activity: str | None) -> dict[str, tuple[str,
     return out
 
 
+def screen_entries(config: Config, activity: str | None) -> list[dict[str, str]]:
+    """The entries on a remote's screen while `activity` runs."""
+    if activity not in config.activities:
+        return []
+    return [{"label": e.label, "does": ", ".join(describe_step(s) for s in e.steps)}
+            for e in config.activities[activity].screen]
+
+
 def button_map(config: Config, activity: str | None) -> dict[str, str | None]:
     """button_actions() as one line of text per button."""
     return {b: None if a is None else a[0] + (HOLD_SUFFIX if a[1] else "")
@@ -144,6 +152,7 @@ def check_data(config: Config, only: str | None = None) -> dict:
                             for o in config.activities if o != act_id},
             "to_off": switch_lines(config, act_id, None, states[act_id]),
             "buttons": button_map(config, act_id),
+            "screen": screen_entries(config, act_id),
         })
     return {"activities": acts, "warnings": check_activities(config)}
 
@@ -171,6 +180,9 @@ def report(config: Config, only: str | None = None) -> str:
         unmapped = [b for b, text in act["buttons"].items() if text is None]
         out += [f"    {b:<15} {text}" for b, text in act["buttons"].items() if text is not None]
         out.append("  Not mapped: " + (", ".join(unmapped) if unmapped else "(none)"))
+        if act["screen"]:
+            out.append("  On the remote's screen:")
+            out += [f"    {e['label']:<15} {e['does']}" for e in act["screen"]]
         out.append("")
     out.append("== Warnings ==")
     out += [f"  - {w}" for w in data["warnings"]] or ["  (none)"]
