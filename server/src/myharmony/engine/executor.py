@@ -57,17 +57,20 @@ class _Hold:
     action: dict[str, Any]
     native: bool
     started: float
+    confirmed: float  # when the button was last known to be held
     task: asyncio.Task | None = None
 
 
 class Executor:
     def __init__(self, config: Config, registry: DriverRegistry, state: StateStore,
-                 repeat_interval_ms: int = 150, max_hold_ms: int = 10000):
+                 repeat_interval_ms: int = 150, max_hold_ms: int = 10000,
+                 hold_timeout_ms: int = 2500):
         self.config = config
         self.registry = registry
         self.state = state
         self.repeat_interval_ms = repeat_interval_ms
         self.max_hold_ms = max_hold_ms
+        self.hold_timeout_ms = hold_timeout_ms
         self._lock = asyncio.Lock()
         self._holds: dict[str, _Hold] = {}
         self.history: deque[SendRecord] = deque(maxlen=HISTORY_SIZE)
@@ -107,8 +110,9 @@ class Executor:
             sent: list[str] = []
             try:
                 drv, action = self._resolve(step)
+                now = time.monotonic()
                 hold = _Hold(step.device, step.command, drv, action, native=False,
-                             started=time.monotonic())
+                             started=now, confirmed=now)
                 if await drv.hold_start(step.device, action, command=step.command):
                     hold.native = True
                 else:
@@ -119,6 +123,14 @@ class Executor:
             hold.task = asyncio.create_task(self._hold_loop(button, hold))
             self._holds[button] = hold
             return RunResult(ok=True, sent=sent)
+
+    async def button_hold(self, button: str) -> RunResult:
+        """"Still held": without this every hold_timeout_ms the hold ends, in case the phone
+        went away. Takes no lock, so a slow send can't delay it; never starts a hold."""
+        hold = self._holds.get(button)
+        if hold is not None:
+            hold.confirmed = time.monotonic()
+        return RunResult(ok=True)
 
     async def button_up(self, button: str) -> RunResult:
         async with self._lock:
@@ -163,19 +175,22 @@ class Executor:
         self.state.save()
         return result
 
+    def _hold_ends(self, hold: _Hold) -> float:
+        return min(hold.started + self.max_hold_ms / 1000,
+                   hold.confirmed + self.hold_timeout_ms / 1000)
+
     async def _hold_loop(self, button: str, hold: _Hold) -> None:
         try:
             while True:
                 delay = self.repeat_interval_ms / 1000
-                if hold.native:  # nothing to repeat: just wake for the safety limit
-                    elapsed = time.monotonic() - hold.started
-                    delay = max(self.max_hold_ms / 1000 - elapsed, 0.001)
+                if hold.native:  # nothing to repeat: just wake when it may have to end
+                    delay = max(self._hold_ends(hold) - time.monotonic(), 0.001)
                 await asyncio.sleep(delay)
                 async with self._lock:
                     if self._holds.get(button) is not hold:
                         return  # replaced or released meanwhile
-                    if (time.monotonic() - hold.started) * 1000 >= self.max_hold_ms:
-                        await self._stop_hold_locked(button)  # safety limit: lost release
+                    if time.monotonic() >= self._hold_ends(hold):  # the release got lost
+                        await self._stop_hold_locked(button)
                         return
                     if not hold.native:
                         await self._send(hold.driver, hold.device, hold.action, hold.command)

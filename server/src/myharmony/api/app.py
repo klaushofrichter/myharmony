@@ -58,7 +58,7 @@ class Login(BaseModel):
 
 
 class ButtonEvent(BaseModel):
-    event: Literal["press", "down", "up"] = "press"
+    event: Literal["press", "down", "hold", "up"] = "press"
 
 
 def _same(a: str, b: str) -> bool:
@@ -143,6 +143,8 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
         event = body.event if body else "press"
         if event == "down":
             return await executor.button_down(name)
+        if event == "hold":
+            return await executor.button_hold(name)
         if event == "up":
             return await executor.button_up(name)
         return await executor.press(name)

@@ -34,6 +34,23 @@ test('holding Vol + repeats until release', async ({ page }) => {
   expect(later).toBe(afterRelease);
 });
 
+test('a long hold goes on as long as the finger is down', async ({ page }) => {
+  await login(page);
+  await startActivity(page, 'Watch Apple TV');
+  const count = async () => (await sent(page)).filter((s) => s === 'avr: VolumeUp').length;
+  await page.locator('[data-button="VolumeUp"]').hover();
+  await page.mouse.down();
+  await page.waitForTimeout(3200); // longer than the server waits for a confirmation
+  const late = await count();
+  await page.waitForTimeout(800);
+  expect(await count()).toBeGreaterThan(late);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const released = await count();
+  await page.waitForTimeout(600);
+  expect(await count()).toBe(released);
+});
+
 test('a tap is one press', async ({ page }) => {
   await login(page);
   await startActivity(page, 'Watch Apple TV');

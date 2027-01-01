@@ -302,3 +302,10 @@ async def test_hashed_assets_cached_for_good_but_app_shell_revalidated(web_clien
     r = await web_client.get("/assets/a.js")
     assert r.headers["cache-control"] == "public, max-age=31536000, immutable"
     assert (await web_client.get("/")).headers["cache-control"] == "no-cache"
+
+
+async def test_hold_event_keeps_a_hold_alive(client):
+    await client.post("/api/activities/watch_appletv/start", headers=AUTH)
+    for event in ("down", "hold", "up", "hold"):
+        r = await client.post("/api/buttons/VolumeUp", json={"event": event}, headers=AUTH)
+        assert r.status_code == 200 and r.json()["ok"]

@@ -29,10 +29,10 @@
     }
   }
 
-  async function run(action: () => Promise<RunResult>, okMessage?: string) {
+  async function run(action: () => Promise<RunResult | null>, okMessage?: string) {
     try {
       const r = await action();
-      if (!r.ok) show(r.error ?? 'Failed', true);
+      if (r && !r.ok) show(r.error ?? 'Failed', true);
       else if (okMessage) show(okMessage);
     } catch (e) {
       if (!(e instanceof Unauthorized)) show(errorText(e), true);
@@ -50,7 +50,8 @@
     post<RunResult>(`/api/buttons/${name}`, { event }));
 
   function send(event: ButtonEvent, name: string) {
-    run(() => postButton(event, name));
+    if (event === 'hold') postButton(event, name).catch(() => {}); // the next one follows soon
+    else run(() => postButton(event, name));
   }
 
   const can = (name: string) => !!info?.buttons[name];
