@@ -46,6 +46,12 @@ int main() {
   CHECK(!sameToken("abc", "abd"));
   CHECK(!sameToken("abc", "ab"));
   CHECK(!sameToken("", ""));                    // no token set: nobody gets in
+  CHECK(shallow("{\"a\":[[1],[2]]}"));
+  CHECK(shallow("{\"a\":\"[[[[[[ \\\" [[[[[[\"}"));  // brackets in a text don't count
+  CHECK(!shallow("[[[[[1]]]]]"));
+  CHECK(!shallow(std::string(512, '[').c_str()));
+  CHECK(!shallow("{\"a\":\"x\\\\\",\"b\":[[[[{"));   // the text ends after two backslashes
+
   for (size_t step = 1; step < 9; step++) {      // found however the text is cut up
     std::string text = "xxboard:board:one;yy";
     Finder one("board:one;"), two("board:two;");

@@ -23,6 +23,7 @@ struct Job {
   Signal signal;
   int count = 0;
   Done done;
+  std::function<bool()> wanted;
 };
 
 QueueHandle_t jobs;
@@ -91,7 +92,7 @@ void playJob(Job& job) {
   if (job.done) job.done();  // a hold answers when it starts
   // The first frames always go out whole: that is the shortest possible press.
   if (play(intro, false, deadline) || uxQueueMessagesWaiting(jobs)) return;
-  while (!play(repeat, true, deadline)) {}
+  while ((!job.wanted || job.wanted()) && !play(repeat, true, deadline)) {}
 }
 
 void playTask(void*) {
@@ -183,10 +184,12 @@ void irBegin() {
 }
 
 bool irSend(const Signal& s, int count, Done finished) {
-  return add(new Job{Job::SEND, s, count, finished});
+  return add(new Job{Job::SEND, s, count, finished, nullptr});
 }
-bool irHold(const Signal& s, Done started) { return add(new Job{Job::HOLD, s, 0, started}); }
-bool irStop(Done stopped) { return add(new Job{Job::STOP, {}, 0, stopped}); }
+bool irHold(const Signal& s, Done started, std::function<bool()> wanted) {
+  return add(new Job{Job::HOLD, s, 0, started, wanted});
+}
+bool irStop(Done stopped) { return add(new Job{Job::STOP, {}, 0, stopped, nullptr}); }
 
 void irDrop() {
   Job* job;

@@ -22,6 +22,10 @@ std::vector<Chunk> chunks(const std::vector<long>& times);
 // Takes equally long wherever the difference is. An empty expected token matches nothing.
 bool sameToken(const std::string& expected, const std::string& given);
 
+// False if brackets are nested deeper than any message needs. Checked before parsing: the
+// JSON parser calls itself for each level, and a few hundred would overflow the stack.
+bool shallow(const char* json);
+
 // Looks for a text in data that arrives in pieces.
 class Finder {
  public:

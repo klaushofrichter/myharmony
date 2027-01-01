@@ -17,14 +17,16 @@ def _bad_times(times) -> bool:
 
 
 class FakeBoard:
-    def __init__(self, token: str = "board-token", *, protocol: int = 1, max_hold_s: float = 10):
+    def __init__(self, token: str = "board-token", *, protocol: int = 1, max_hold_s: float = 10,
+                 quiet_s: float = 2.5):
         self.token, self.protocol, self.max_hold_s = token, protocol, max_hold_s
+        self.quiet_s = quiet_s                    # a hold ends after this long without a message
         self.played: list[tuple[str, dict]] = []  # ("send" | "hold", message)
-        self.hold_ends: list[str] = []            # "stop", "new signal", "link lost", "limit"
+        self.hold_ends: list[str] = []            # "stop", "new signal", "link lost", "silence", "limit"
         self.seen: list[str] = []                 # every message type received
         self.clients = 0
         self.silent = False                       # receives but does not answer
-        self._client = self._server = self._hold = self._learn = None
+        self._client = self._server = self._hold = self._quiet = self._learn = None
         self._port = 0
 
     @property
@@ -58,8 +60,15 @@ class FakeBoard:
     def _end_hold(self, why: str) -> None:
         if self._hold is not None:
             self._hold.cancel()
+            self._quiet.cancel()
             self._hold = None
             self.hold_ends.append(why)
+
+    def _listen_on(self) -> None:
+        if self._quiet is not None:
+            self._quiet.cancel()
+        self._quiet = asyncio.get_running_loop().call_later(
+            self.quiet_s, self._end_hold, "silence")
 
     async def _handle(self, ws) -> None:
         # The board's web server hides the connection request, so the token is in "hello".
@@ -90,6 +99,8 @@ class FakeBoard:
 
     async def _answer(self, ws, msg: dict) -> None:
         self.seen.append(msg["type"])
+        if self._hold is not None:
+            self._listen_on()
         reply = await self._do(msg)
         if not self.silent:
             try:
@@ -111,6 +122,9 @@ class FakeBoard:
             if kind == "ir.hold":
                 self._hold = asyncio.get_running_loop().call_later(
                     self.max_hold_s, self._end_hold, "limit")
+                self._listen_on()
+            return {}
+        if kind == "ir.keep":
             return {}
         if kind == "ir.stop":
             self._end_hold("stop")

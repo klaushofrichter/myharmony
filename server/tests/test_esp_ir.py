@@ -82,6 +82,23 @@ async def test_no_answer_names_the_command(rig):
     assert not r.ok and "avr.Mute" in r.error
 
 
+async def test_off_without_an_ir_device_is_an_error(rig):
+    """Only a missing code may be skipped: otherwise "off" does nothing and looks fine."""
+    _board, _link, ex = rig
+    ex.registry = DriverRegistry([EspIrDriver(None)])
+    ex.state.set("avr", source="assumed", power="on")
+    r = await ex.start_activity(None)
+    assert not r.ok and "no IR device" in r.error
+    assert ex.state.current_activity == "watch_appletv"
+
+
+async def test_off_without_a_driver_is_an_error(rig):
+    _board, _link, ex = rig
+    ex.registry = DriverRegistry([])
+    r = await ex.start_activity(None)
+    assert not r.ok and "no driver" in r.error
+
+
 def test_problems():
     assert EspIrDriver(None).problem("avr", CODE, command="Mute") == "no IR device is configured"
     online = EspIrDriver(object())

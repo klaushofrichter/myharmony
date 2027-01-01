@@ -23,7 +23,8 @@ extern "C" bool verifyRollbackLater() { return true; }
 namespace {
 
 constexpr size_t MAX_MESSAGE = 16384;
-constexpr uint32_t PING_MS = 5000, SILENCE_MS = 15000, RETRY_WIFI_MS = 20000;
+constexpr uint32_t PING_MS = 5000, SILENCE_MS = 15000,
+                   HOLD_SILENCE_MS = 2500, RETRY_WIFI_MS = 20000;
 constexpr uint32_t PROVE_MS = 60000;  // a new version must be on the Wi-Fi by then
 const char BOARD_TAG[] = "myharmony-board:" BOARD_NAME ";";  // in every image, see update()
 
@@ -33,10 +34,10 @@ std::string ssid, password, token;
 bool unproven = false;
 std::atomic<uint32_t> restartAt{0};
 
-// Used in the web server's task only. The number tells a client from a later one that
+// Changed in the web server's task only. The number tells a client from a later one that
 // happens to get the same socket.
 int client = -1;
-uint32_t clientNumber = 0, lastHeard = 0;
+std::atomic<uint32_t> clientNumber{0}, lastHeard{0};  // also read by the infrared task
 
 bool rightToken(const std::string& given) {
   std::lock_guard<std::mutex> lock(settingsLock);
@@ -79,6 +80,7 @@ void answer(uint32_t number, const std::string& text) {
 // time a message arrives. So the first message must be "hello" with the token; until then
 // the connection gets no answer and changes nothing.
 bool isHello(const char* text) {
+  if (!shallow(text)) return false;
   cJSON* message = cJSON_Parse(text);
   const cJSON* type = cJSON_GetObjectItemCaseSensitive(message, "type");
   const cJSON* given = cJSON_GetObjectItemCaseSensitive(message, "token");
@@ -122,7 +124,11 @@ esp_err_t webSocket(httpd_req_t* request) {
       if (!frame.final) return ESP_FAIL;
       uint32_t number = clientNumber;
       handleMessage((const char*)data.data(), false,
-                    [number](const std::string& text) { answer(number, text); });
+                    [number](const std::string& text) { answer(number, text); },
+                    [number] {  // when the Wi-Fi vanishes nobody closes the connection
+                      uint32_t heard = lastHeard;  // before the clock, or it could be "later"
+                      return number == clientNumber && millis() - heard < HOLD_SILENCE_MS;
+                    });
       return ESP_OK;
     }
     case HTTPD_WS_TYPE_PING:

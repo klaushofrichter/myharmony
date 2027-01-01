@@ -82,7 +82,8 @@ void hello(long id, const Reply& reply) {
   reply(o.text());
 }
 
-void play(const cJSON* message, bool hold, long id, const Reply& reply) {
+void play(const cJSON* message, bool hold, long id, const Reply& reply,
+          const std::function<bool()>& present) {
   Signal s;
   long count = 0;
   std::string error = "carrier, intro and repeat are needed";
@@ -93,7 +94,7 @@ void play(const cJSON* message, bool hold, long id, const Reply& reply) {
     return fail(id, reply, "invalid", error);
   }
   Done done = [id, reply] { ok(id, reply); };
-  if (!(hold ? irHold(s, done) : irSend(s, count, done))) {
+  if (!(hold ? irHold(s, done, present) : irSend(s, count, done))) {
     fail(id, reply, "busy", "too many signals are waiting");
   }
 }
@@ -126,15 +127,16 @@ const char* text(const cJSON* message, const char* name) {
 
 }  // namespace
 
-void handleMessage(const char* input, bool usb, Reply reply) {
-  Json message(cJSON_Parse(input));
+void handleMessage(const char* input, bool usb, Reply reply, std::function<bool()> present) {
+  Json message(shallow(input) ? cJSON_Parse(input) : nullptr);
   const char* type = message.p ? text(message.p, "type") : nullptr;
   long id = message.p ? idOf(message.p) : 0;
   if (!type) return fail(id, reply, "invalid", "not a message");
   std::string t = type;
   if (t == "hello") return hello(id, reply);
-  if (t == "ir.send") return play(message.p, false, id, reply);
-  if (t == "ir.hold") return play(message.p, true, id, reply);
+  if (t == "ir.send") return play(message.p, false, id, reply, present);
+  if (t == "ir.hold") return play(message.p, true, id, reply, present);
+  if (t == "ir.keep") return ok(id, reply);  // its arrival is what counts
   if (t == "ir.learn") return learn(message.p, id, reply);
   if (t == "ir.stop") {
     if (!irStop([id, reply] { ok(id, reply); })) fail(id, reply, "busy", "too much is waiting");

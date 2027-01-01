@@ -22,7 +22,8 @@ using Recorded = std::function<void(const Recording&)>;
 void irBegin();
 // All of these return at once; the callbacks run in the infrared tasks.
 bool irSend(const Signal& signal, int count, Done finished);  // false: too much waiting
-bool irHold(const Signal& signal, Done started);
+// Ends with irStop, another signal, after 10 s, or when `wanted` (may be empty) says no.
+bool irHold(const Signal& signal, Done started, std::function<bool()> wanted);
 bool irStop(Done stopped);
 void irDrop();  // stop, and forget whatever is waiting
 bool irLearn(long timeoutMs, Recorded done);  // false: already learning

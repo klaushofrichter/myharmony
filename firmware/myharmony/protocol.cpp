@@ -56,3 +56,21 @@ void Finder::add(const char* data, size_t size) {
   found_ = tail_.find(text_) != std::string::npos;
   if (tail_.size() >= text_.size()) tail_.erase(0, tail_.size() - text_.size() + 1);
 }
+
+bool shallow(const char* json) {
+  int depth = 0;
+  bool inText = false;
+  for (const char* c = json; *c; c++) {
+    if (inText) {
+      if (*c == '\\' && c[1]) c++;
+      else if (*c == '"') inText = false;
+    } else if (*c == '"') {
+      inText = true;
+    } else if (*c == '[' || *c == '{') {
+      if (++depth > 4) return false;
+    } else if (*c == ']' || *c == '}') {
+      depth--;
+    }
+  }
+  return true;
+}

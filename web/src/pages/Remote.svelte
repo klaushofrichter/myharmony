@@ -33,6 +33,7 @@
     try {
       const r = await action();
       if (r && !r.ok) show(r.error ?? 'Failed', true);
+      else if (r?.warnings?.length) show(r.warnings.join('. '), true);
       else if (okMessage) show(okMessage);
     } catch (e) {
       if (!(e instanceof Unauthorized)) show(errorText(e), true);

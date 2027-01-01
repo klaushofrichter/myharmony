@@ -79,6 +79,9 @@ for the radio, Bluetooth and standalone mode, but contains no code for them.
   connection is closed, before any other message is handled and without disturbing the
   current client. One client at a time; a new valid client replaces the
   old one. Both sides ping every 5 s; 15 s of silence closes the link.
+  **[added after review]**: during a hold the server sends `ir.keep` every second, and the
+  board ends the hold after 2.5 s without a message. A request without an answer cuts the
+  connection, so that nothing is played late.
 - **Messages.** Each request has an `id`; each gets one reply with the same `id` and
   `ok`, or `error` (a short code) and `message`. Unknown types are an error, and
   unknown fields are ignored, so later features can be added.

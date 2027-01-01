@@ -96,13 +96,41 @@ async def test_reconnects_and_plays_nothing_from_before(board, link):
         assert len(board.played) == 1
 
 
-async def test_no_answer_times_out_and_the_link_stays(board, link):
+async def test_no_answer_drops_the_connection(board, link):
+    """Whatever is still on its way must not be played later, and a hold must end."""
     board.silent = True
     with pytest.raises(LinkError) as e:
-        await link.request("ir.stop")
+        await link.request("ir.hold", **SIGNAL)
     assert e.value.code == "no_answer"
+    await until(lambda: board.hold_ends == ["link lost"], 0.5)
     board.silent = False
+    await until(lambda: link.status()["connected"] and board.clients == 2)
     await link.request("ir.stop")
+
+
+async def test_a_hold_is_kept_alive_until_it_is_stopped():
+    async with FakeBoard(quiet_s=0.2) as board:
+        link = link_to(board, keep_s=0.05)
+        await link.start()
+        await until(lambda: link.status()["connected"])
+        await link.request("ir.hold", **SIGNAL)
+        await asyncio.sleep(0.5)
+        assert board.hold_ends == []
+        await link.request("ir.stop")
+        kept = board.seen.count("ir.keep")
+        await asyncio.sleep(0.15)
+        assert board.hold_ends == ["stop"] and board.seen.count("ir.keep") == kept
+        await link.stop()
+
+
+async def test_keeping_a_hold_alive_ends_by_itself():
+    async with FakeBoard(quiet_s=0.1, max_hold_s=5) as board:
+        link = link_to(board, keep_s=0.01, max_keeps=5)
+        await link.start()
+        await until(lambda: link.status()["connected"])
+        await link.request("ir.hold", **SIGNAL)
+        await until(lambda: board.hold_ends == ["silence"], 1)
+        await link.stop()
 
 
 async def test_drop_ends_a_waiting_request_at_once(board, link):

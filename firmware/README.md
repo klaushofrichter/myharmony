@@ -66,7 +66,8 @@ has an `id` and a `type` and gets one answer with the same `id`, and `ok: true` 
 |---|---|---|
 | `hello` | `token` (WebSocket only; must be the first message) | `protocol`, `board`, `version`, `mac`, `features`, `rssi`, `uptime_s` |
 | `ir.send` | `carrier`, `intro`, `repeat`, `count` | when it has been played |
-| `ir.hold` | `carrier`, `intro`, `repeat` | when it starts; ends with `ir.stop`, another signal, a lost connection, or after 10 s |
+| `ir.hold` | `carrier`, `intro`, `repeat` | when it starts; ends with `ir.stop`, another signal, a lost connection, 2.5 s without any message (not over USB), or after 10 s |
+| `ir.keep` | | keeps a hold going; send one every second |
 | `ir.stop` | | when nothing is playing |
 | `ir.learn` | `timeout_ms` | `frames`, `gaps`; or error `timeout` |
 | `ir.cancel` | | ends `ir.learn` |

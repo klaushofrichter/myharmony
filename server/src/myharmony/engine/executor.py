@@ -17,7 +17,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from myharmony.config.model import OFF, CommandStep, Config, DelayStep, WaitForStep
-from myharmony.drivers.base import Driver, DriverError, DriverRegistry
+from myharmony.drivers.base import Driver, DriverError, DriverRegistry, MissingCode
 from myharmony.engine.planner import PlannedStep, plan_fix, plan_switch
 from myharmony.engine.router import repeats_while_held, resolve_button
 from myharmony.engine.state import StateStore
@@ -227,7 +227,7 @@ class Executor:
         drv, action = self.registry.resolve(
             step.device, self.config.devices[step.device], step.command)
         if p := drv.problem(step.device, action, command=step.command):
-            raise DriverError(p)
+            raise DriverError(p) if action else MissingCode(p)
         return drv, action
 
     def _check(self, plan: list[PlannedStep]) -> tuple[list[PlannedStep], list[str], list[str]]:
@@ -238,7 +238,7 @@ class Executor:
                 try:
                     self._resolve(planned.step)
                 except DriverError as e:
-                    if planned.optional:
+                    if planned.optional and isinstance(e, MissingCode):
                         warnings.append(f"{planned.step.device} was not turned off: {e}")
                     else:
                         problems.append(str(e))

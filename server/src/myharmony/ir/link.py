@@ -30,10 +30,13 @@ class LinkError(RuntimeError):
 
 class IrLink:
     def __init__(self, url: str, token: str, *, answer_s: float = 3, ping_s: float = 5,
-                 silence_s: float = 15, waits: tuple[float, float] = (1, 30)):
+                 silence_s: float = 15, waits: tuple[float, float] = (1, 30),
+                 keep_s: float = 1, max_keeps: int = 15):
         self._url, self._token = url, token
         self._answer_s, self._ping_s, self._silence_s = answer_s, ping_s, silence_s
         self._waits = waits
+        self._keep_s, self._max_keeps = keep_s, max_keeps
+        self._keeper: asyncio.Task | None = None
         self._ids = itertools.count(1)
         self._pending: dict[int, asyncio.Future] = {}
         self._ws: Any = None
@@ -45,6 +48,7 @@ class IrLink:
         self._task = asyncio.create_task(self._run())
 
     async def stop(self) -> None:
+        self._end_keeping()
         if self._task is not None:
             self._task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -58,7 +62,26 @@ class IrLink:
     async def request(self, type: str, *, answer_s: float | None = None, **fields) -> dict:
         if self._device is None:
             raise LinkError("offline", self._error or "the IR device is not connected")
-        return await self._ask(self._ws, type, answer_s or self._answer_s, fields)
+        if type in ("ir.send", "ir.hold", "ir.stop"):  # each of them ends a hold
+            self._end_keeping()
+        reply = await self._ask(self._ws, type, answer_s or self._answer_s, fields)
+        if type == "ir.hold":
+            self._end_keeping()
+            self._keeper = asyncio.create_task(self._keep())
+        return reply
+
+    def _end_keeping(self) -> None:
+        if self._keeper is not None:
+            self._keeper.cancel()
+            self._keeper = None
+
+    async def _keep(self) -> None:
+        """The device ends a hold when it hears nothing for 2.5 s, so that volume also stops
+        when the Wi-Fi vanishes without a goodbye."""
+        with contextlib.suppress(LinkError):
+            for _ in range(self._max_keeps):
+                await asyncio.sleep(self._keep_s)
+                await self._ask(self._ws, "ir.keep", self._answer_s, {})
 
     async def _ask(self, ws, type: str, answer_s: float, fields: dict) -> dict:
         number = next(self._ids)
@@ -68,6 +91,9 @@ class IrLink:
                 await ws.send(json.dumps({"id": number, "type": type, **fields}))
                 reply = await answer
         except TimeoutError:
+            # Cut the connection instead of closing it politely: what is still waiting to go
+            # out is thrown away, and the device ends a hold whose start was never confirmed.
+            ws.transport.abort()
             raise LinkError("no_answer", "the IR device did not answer") from None
         except ConnectionClosed:
             raise LinkError("offline", "the connection to the IR device was lost") from None

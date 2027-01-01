@@ -12,6 +12,10 @@ class DriverError(RuntimeError):
     pass
 
 
+class MissingCode(DriverError):
+    """The command exists but has no code yet: the one reason to skip a power-off."""
+
+
 class Driver(Protocol):
     name: str
 
