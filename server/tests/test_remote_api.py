@@ -141,3 +141,30 @@ async def test_check_names_labels_too_long_for_a_chosen_remote(client):
     warnings = (await client.get("/api/check")).json()["warnings"]
     assert "Watch Apple TV: 'Watch Apple TV' is cut on the Harmony 550 (9 characters fit)" \
         in warnings and not any("Picture mode" in w for w in warnings)
+
+
+async def test_loading_is_reported_and_remembered(client, tmp_path):
+    path = "/api/remotes/harmony-550"
+    assert (await remote(client))["load"]["status"] == "never"
+    assert (await remote(client, "harmony-smart-control"))["load"] is None
+    made = (await client.get(f"{path}/export")).json()
+    body = {k: made[k] for k in ("fingerprint", "parts", "names")}
+    r = await client.post(f"{path}/loaded", json=body)
+    assert r.status_code == 200 and r.json()["status"] == "current" and r.json()["at"]
+    await client.patch("/api/activities/play_ps5", json={"short_name": "Games"})
+    load = (await remote(client))["load"]
+    assert load["status"] == "changed" and load["differs"] == ["Games"]
+    text = (tmp_path / "s.json").read_text()
+    assert made["fingerprint"] in text and "intro" not in text
+    r = await client.post(f"{path}/loaded", json={"fingerprint": None})
+    assert r.json()["status"] == "unknown"
+
+
+async def test_remotes_that_cannot_be_loaded(client):
+    for remote_id, status in (("harmony-smart-control", 422), ("nope", 404)):
+        assert (await client.get(f"/api/remotes/{remote_id}/export")).status_code == status
+        r = await client.post(f"/api/remotes/{remote_id}/loaded", json={"fingerprint": None})
+        assert r.status_code == status
+    for bad in ({}, {"fingerprint": "x", "extra": 1}, {"fingerprint": "x" * 1000}):
+        r = await client.post("/api/remotes/harmony-550/loaded", json=bad)
+        assert r.status_code == 422
