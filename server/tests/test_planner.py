@@ -3,7 +3,7 @@ from conftest import FIX
 
 from myharmony.config.model import CommandStep, Config, DelayStep
 from myharmony.config.store import load_config
-from myharmony.engine.planner import plan_fix, plan_switch
+from myharmony.engine.planner import plan_fix, plan_switch, toggle_only
 from myharmony.engine.state import DeviceState
 
 
@@ -106,3 +106,26 @@ def test_only_power_off_steps_are_optional(basic_raw):
     plan = plan_switch(cfg, {}, "watch_appletv")
     optional = {f"{p.step.device}.{p.step.command}" for p in plan if p.optional}
     assert optional == {"ps5.PowerOff"}
+
+
+def test_resend_trusts_no_memory(cfg):
+    cfg.activities["watch_appletv"].on_start = [CommandStep(device="avr", command="Mute")]
+    cfg.off_steps = [CommandStep(device="avr", command="VolumeDown")]
+    everything = ["avr.PowerOn", "delay:3000", "tv.InputHdmi2", "avr.InputMediaPlayer",
+                  "ps5.PowerOff", "avr.Mute"]
+    for states in (WATCHING, {}):
+        assert cmds(plan_switch(cfg, states, "watch_appletv", resend=True)) == everything
+        assert cmds(plan_switch(cfg, states, None, resend=True)) == [
+            "avr.PowerOff", "ps5.PowerOff", "avr.VolumeDown"]
+    # also when re-entering the activity that is believed to run
+    assert cmds(plan_switch(cfg, WATCHING, "watch_appletv", include_extras=False,
+                            resend=True)) == everything
+
+
+def test_toggle_only_devices_whose_power_would_matter(cfg):
+    assert toggle_only(cfg, "watch_appletv") == toggle_only(cfg, None) == ["LG TV"]
+    cfg.devices["tv"].power.off = "PowerToggle"
+    assert toggle_only(cfg, "watch_appletv") == ["LG TV"] and toggle_only(cfg, None) == []
+    cfg.devices["tv"].power.always_on = True
+    del cfg.activities["watch_appletv"].devices["tv"]
+    assert toggle_only(cfg, "watch_appletv") == []

@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { login, startActivity } from './helpers';
+import { expect } from '@playwright/test';
+import { login, startActivity, test } from './helpers';
 import { SECRET } from './env';
 
 test('check report shows warnings and switches', async ({ page }) => {
@@ -7,7 +7,7 @@ test('check report shows warnings and switches', async ({ page }) => {
   await page.goto('/#/setup');
   await expect(page.getByText('Play PS5: arrows/Select do nothing (no navigation device)')).toBeVisible();
   await page.locator('summary', { hasText: 'Play PS5' }).click();
-  await expect(page.getByText('Switch from Watch Apple TV')).toBeVisible();
+  await expect(page.getByText('Switch from Watch Apple TV').first()).toBeVisible();
 });
 
 test('an invalid config is refused and nothing changes', async ({ page }) => {

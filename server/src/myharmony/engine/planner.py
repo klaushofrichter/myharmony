@@ -88,18 +88,32 @@ def _build(config: Config, states: dict[str, DeviceState], target: str | None,
             plan.append(_cmd(dev_id, dev.power.toggle, optional=True, power="off", input=None))
         # toggle-only and unknown: never guess, leave it alone
 
-    if not force and include_extras:
+    if include_extras:
         extra = config.activities[target].on_start if target is not None else config.off_steps
         plan += [PlannedStep(step=s) for s in extra]
     return plan
 
 
 def plan_switch(config: Config, states: dict[str, DeviceState], target: str | None,
-                include_extras: bool = True) -> list[PlannedStep]:
-    """include_extras=False leaves out on_start/off_steps (used when re-entering the same target)."""
-    return _build(config, states, target, force=False, include_extras=include_extras)
+                include_extras: bool = True, resend: bool = False) -> list[PlannedStep]:
+    """include_extras=False leaves out on_start/off_steps (used when re-entering the same target).
+    resend=True trusts no memory: everything is sent, except toggles (see toggle_only)."""
+    return _build(config, states, target, force=resend, include_extras=include_extras or resend)
+
+
+def toggle_only(config: Config, target: str | None) -> list[str]:
+    """Names of devices whose power can't be set for the target without knowing their state."""
+    return [dev.name for dev_id, (power, _) in _wanted(config, target).items()
+            if (dev := config.devices[dev_id]).power.toggle
+            and ((power == "on" and not dev.power.on) or (power == "off" and not dev.power.off))]
+
+
+def assumed_states(config: Config, target: str | None) -> dict[str, dict[str, Any]]:
+    """device id -> what its state is when the target runs, started by someone else."""
+    return {dev_id: {"power": power, "input": inp}
+            for dev_id, (power, inp) in _wanted(config, target).items() if power != "keep"}
 
 
 def plan_fix(config: Config, target: str | None) -> list[PlannedStep]:
     """Harmony's "Help": resend the whole target state; toggle-only power is never resent."""
-    return _build(config, {}, target, force=True)
+    return _build(config, {}, target, force=True, include_extras=False)

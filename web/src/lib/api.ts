@@ -63,6 +63,12 @@ export const putText = (path: string, text: string, revision?: string | null) =>
   request<{ revision?: string } | undefined>('PUT', path, text, {
     'content-type': 'text/yaml', ...(revision ? { 'if-match': revision } : {}) });
 
+/** A change to the setup that is refused (409) if it is no longer at `revision`. */
+export const write = (method: 'PUT' | 'PATCH' | 'DELETE', path: string, revision: string, body?: unknown) =>
+  request<{ revision: string; summary: string; notes: string[] }>(
+    method, path, body === undefined ? undefined : JSON.stringify(body),
+    { 'content-type': 'application/json', 'if-match': revision });
+
 /** True when the secret was right (the server sets the login cookie). */
 export async function login(secret: string): Promise<boolean> {
   try {
@@ -77,12 +83,29 @@ export async function login(secret: string): Promise<boolean> {
 // ---- response shapes (server/src/myharmony/api/app.py) ----
 
 export interface RunResult { ok: boolean; sent: string[]; error: string | null; warnings?: string[] }
-export interface ActivityRef { id: string; name: string }
+export interface ActivityRef { id: string; name: string; short_name: string | null }
 export interface RemoteInfo {
   simulate: boolean;
   current: string | null;
   activities: ActivityRef[];
   buttons: Record<string, { does: string; repeats: boolean }>;
+  screen: { label: string; does: string }[];
+  revision: string;
+  loaded_at: string | null; // when a real remote was last loaded with the setup
+}
+export interface ScreenInfo { columns: number; rows: number; chars: number; keys: string[] }
+/** server/src/myharmony/remotes/<id>/remote.json, and which activities it has. */
+export interface RemoteDescription {
+  id: string;
+  name: string;
+  notes: string;
+  buttons: { key: string; function: string; label: string }[];
+  fixed: { key: string; does: 'off' | 'activities' | 'page-back' | 'page-next' | 'none'; label: string }[];
+  screen: ScreenInfo | null;
+  loader: { kind: string; profile: string } | null;
+  /** What is on the real remote; null if it cannot be loaded. */
+  load: { status: 'never' | 'current' | 'changed' | 'unknown'; at: string | null; differs: string[] } | null;
+  activities: string[];
 }
 export interface CheckActivity {
   id: string; name: string;

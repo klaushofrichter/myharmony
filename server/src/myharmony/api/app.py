@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from myharmony.api.edit_routes import add_edit_routes, replace_with, write_params
 from myharmony.api.ir_routes import add_ir_routes
+from myharmony.api.remote_routes import add_remote_routes
 from myharmony.buttons import BUTTONS
 from myharmony.config.edit import WriteResult
 from myharmony.config.history import History
@@ -27,7 +28,7 @@ from myharmony.engine.executor import Executor, RunResult
 from myharmony.engine.state import StateStore
 from myharmony.importer.harmony import ImportReport, import_harmony
 from myharmony.ir.link import IrLink
-from myharmony.simulate import button_actions, check_data
+from myharmony.simulate import button_actions, check_data, screen_entries
 
 COOKIE = "mh_session"
 IMMUTABLE = "public, max-age=31536000, immutable"
@@ -147,6 +148,13 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
             raise HTTPException(status_code=404, detail=f"unknown activity '{activity_id}'")
         return await executor.start_activity(activity_id)
 
+    @app.post("/api/activities/{activity_id}/assume", dependencies=auth)
+    async def assume(activity_id: str) -> RunResult:
+        """It is already running: a real remote started it."""
+        if activity_id not in executor.config.activities:
+            raise HTTPException(status_code=404, detail=f"unknown activity '{activity_id}'")
+        return await executor.assume(activity_id)
+
     @app.post("/api/fix", dependencies=auth)
     async def fix() -> RunResult:
         return await executor.fix()
@@ -175,8 +183,12 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
         buttons = {b: {"does": a[0], "repeats": a[1]}
                    for b, a in button_actions(cfg, current).items() if a is not None}
         return {"simulate": simulate, "current": current,
-                "activities": [{"id": k, "name": a.name} for k, a in cfg.activities.items()],
-                "buttons": buttons}
+                "activities": [{"id": k, "name": a.name, "short_name": a.short_name}
+                               for k, a in cfg.activities.items()],
+                "buttons": buttons, "screen": screen_entries(cfg, current),
+                "revision": service.revision,
+                # when a real remote was last loaded; null = the server alone switches devices
+                "loaded_at": max((r.at for r in executor.state.loaded.values()), default=None)}
 
     @app.get("/api/ir", dependencies=auth)
     async def ir_status():
@@ -188,7 +200,7 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
 
     @app.get("/api/log", dependencies=auth)
     async def send_log():
-        return {"entries": [r.model_dump() for r in executor.history]}
+        return {"entries": [r.model_dump() for r in executor.history], "total": executor.sends}
 
     @app.get("/api/config", dependencies=auth, response_class=PlainTextResponse)
     async def get_config():
@@ -223,6 +235,7 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
 
     add_edit_routes(app, service, auth)
     add_ir_routes(app, service, ir_link, auth)
+    add_remote_routes(app, service, executor, auth)
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "DELETE"])
     async def api_not_found(rest: str):

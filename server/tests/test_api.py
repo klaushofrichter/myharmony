@@ -7,6 +7,7 @@ from conftest import FIX, esp_only
 from myharmony.api.app import create_app
 from myharmony.config.store import save_config
 from myharmony.drivers.fake import FakeDriver
+from myharmony.engine.executor import HISTORY_SIZE
 
 SECRET = "s3cret"
 
@@ -210,7 +211,7 @@ async def test_remote_buttons_follow_current_activity(client):
     r = (await client.get("/api/remote", headers=AUTH)).json()
     assert r["current"] is None and r["simulate"] is False
     assert set(r["buttons"]) == {"Off", "ActivityTV"}
-    assert {"id": "play_ps5", "name": "Play PS5"} in r["activities"]
+    assert {"id": "play_ps5", "name": "Play PS5", "short_name": None} in r["activities"]
     await client.post("/api/activities/watch_appletv/start", headers=AUTH)
     r = (await client.get("/api/remote", headers=AUTH)).json()
     assert r["current"] == "watch_appletv"
@@ -309,3 +310,13 @@ async def test_hold_event_keeps_a_hold_alive(client):
     for event in ("down", "hold", "up", "hold"):
         r = await client.post("/api/buttons/VolumeUp", json={"event": event}, headers=AUTH)
         assert r.status_code == 200 and r.json()["ok"]
+
+
+async def test_the_log_counts_what_it_no_longer_lists(client):
+    await client.post("/api/activities/watch_appletv/start", headers=AUTH)
+    before = (await client.get("/api/log", headers=AUTH)).json()["total"]
+    for _ in range(HISTORY_SIZE):
+        await client.post("/api/buttons/Mute", headers=AUTH)
+    body = (await client.get("/api/log", headers=AUTH)).json()
+    assert before > 0
+    assert (len(body["entries"]), body["total"]) == (HISTORY_SIZE, HISTORY_SIZE + before)

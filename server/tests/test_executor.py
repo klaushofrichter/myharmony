@@ -7,7 +7,7 @@ from myharmony.config.store import load_config
 from myharmony.drivers.base import DriverRegistry
 from myharmony.drivers.fake import FakeDriver
 from myharmony.engine.executor import Executor
-from myharmony.engine.state import StateStore
+from myharmony.engine.state import Loaded, StateStore
 
 
 def make(**driver_kw):
@@ -326,3 +326,33 @@ async def test_confirmation_does_not_wait_for_a_slow_send():
     await asyncio.sleep(0.02)
     await asyncio.wait_for(ex.button_hold("VolumeUp"), 0.05)
     sending.cancel()
+
+
+LEFT_ALONE = "LG TV was left alone: it has only a power toggle"
+
+
+async def test_after_a_load_everything_is_sent_again():
+    _cfg, drv, state, ex = make()
+    await ex.start_activity("watch_appletv")
+    drv.calls.clear()
+    assert (await ex.start_activity("watch_appletv")).sent == []  # memory is trusted
+    state.loaded["harmony-550"] = Loaded(fingerprint="f", at="now")
+    r = await ex.start_activity("watch_appletv")
+    assert r.ok and r.warnings == [LEFT_ALONE]
+    assert r.sent == sent(drv) == ["avr.PowerOn", "tv.InputHdmi2", "avr.InputMediaPlayer",
+                                   "ps5.PowerOff"]
+    r = await ex.press("Off")
+    assert r.sent == ["avr.PowerOff", "ps5.PowerOff"] and r.warnings == [LEFT_ALONE]
+
+
+async def test_assume_sends_nothing_and_remembers():
+    _cfg, drv, state, ex = make(supports_hold=True)
+    await ex.start_activity("watch_appletv")
+    await ex.button_down("VolumeUp")
+    drv.calls.clear()
+    r = await ex.assume("play_ps5")
+    assert r.ok and r.sent == sent(drv) == []
+    assert not ex._holds
+    assert state.current_activity == "play_ps5"
+    assert (state.get("ps5").power, state.get("avr").input) == ("on", "Game")
+    assert (await ex.assume("watch_appletv")).ok and state.get("ps5").power == "off"

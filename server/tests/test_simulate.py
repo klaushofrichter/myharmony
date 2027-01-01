@@ -7,6 +7,7 @@ from myharmony.config.model import Config, DelayStep, WaitForStep
 from myharmony.simulate import (
     button_map,
     check_activities,
+    check_data,
     describe_step,
     report,
     switch_lines,
@@ -134,7 +135,6 @@ def test_no_warmup_warning_when_set(basic_raw):
 
 
 def test_check_data_shape(basic_raw):
-    from myharmony.simulate import check_data
     d = check_data(cfg(basic_raw))
     ps5 = next(a for a in d["activities"] if a["id"] == "play_ps5")
     assert ps5["name"] == "Play PS5"
@@ -154,3 +154,12 @@ def test_warns_about_missing_codes_of_used_devices_only(basic_raw):
     warnings = check_activities(cfg(basic_raw))
     assert "tv: no code yet for PowerToggle, InputHdmi2, VolumeUp" in warnings
     assert not any(w.startswith("ps5: no code") for w in warnings)
+
+
+def test_screen_entries_are_listed(basic_raw):
+    basic_raw["activities"]["play_ps5"]["screen"] = [
+        {"label": "Game", "steps": [{"device": "avr", "command": "InputGame"}, {"delay_ms": 500}]}]
+    act = next(a for a in check_data(cfg(basic_raw))["activities"] if a["id"] == "play_ps5")
+    assert act["screen"] == [{"label": "Game", "does": "avr: InputGame, wait 0.5 s"}]
+    text = report(cfg(basic_raw), only="play_ps5")
+    assert "On the remote's screen:" in text and "Game" in text

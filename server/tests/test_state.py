@@ -1,4 +1,4 @@
-from myharmony.engine.state import DeviceState, StateStore
+from myharmony.engine.state import DeviceState, Loaded, StateStore
 
 
 def test_state_defaults_unknown():
@@ -28,3 +28,19 @@ def test_corrupt_state_file_gives_empty_store(tmp_path):
 
 def test_missing_state_file_gives_empty_store(tmp_path):
     assert StateStore.load(tmp_path / "none.json").all() == {}
+
+
+def test_what_was_loaded_survives_a_restart(tmp_path):
+    p = tmp_path / "s.state.json"
+    s = StateStore(p)
+    was = Loaded(fingerprint="f", parts={"order": "x"}, names={"activity:a": "A"}, at="now")
+    s.loaded["harmony-550"] = was
+    s.save()
+    assert StateStore.load(p).loaded == {"harmony-550": was}
+
+
+def test_state_file_from_before_loading_existed(tmp_path):
+    p = tmp_path / "s.state.json"
+    p.write_text('{"current_activity": "x", "devices": {}}')
+    s = StateStore.load(p)
+    assert s.current_activity == "x" and s.loaded == {}

@@ -17,7 +17,9 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from myharmony.archive import Archive, ArchiveError
 from myharmony.ids import slug
+from myharmony.loader import BACKUPS, bridge_command, load
 
 INSTRUCTIONS = """\
 myharmony replaces a Logitech Harmony Hub. You change its setup for the owner, who
@@ -59,15 +61,25 @@ Infrared codes (describe_setup shows each device's missing_codes and the ir_devi
 - Learn one command per call. If same_as names another command, the remote probably has
   one button for both (often power): say so, and prefer separate on and off codes from a
   code file, or set the device's power to a toggle with save_device.
-- To fill many codes at once, get a Flipper .ir file for the model (for example from the
-  public Flipper-IRDB collection on GitHub), save it on this computer and pass its path
-  to import_codes: first without mapping to see the names, then with one. Codes from a
-  collection are unproven: offer to try them with test_command.
+- To fill many codes at once, look the model up with find_models (a public archive of
+  Logitech's own database) and pass manufacturer and model to import_codes: first without
+  mapping to see the names, then with one. If the model is not there, get a Flipper .ir
+  file for it (for example from the public Flipper-IRDB collection on GitHub), save it on
+  this computer and pass its path instead. Such codes are unproven: offer to try them with
+  test_command.
 - You never see or write codes yourself, only their format's name.
+
+Remotes (describe_setup lists them; the web page shows pictures of them):
+- They share the one setup: what a button does is saved on the activity, not the remote.
+  Short names and screen entries (save_activity) are for a remote's small screen.
+- Some can be loaded with the setup and then work without the server: describe_setup shows
+  their status. Changing the setup does not change such a remote: when it says "changed",
+  tell the owner and offer load_remote. It needs the remote on this computer's USB.
 """
 
 MAX_CODE_FILE = 1_000_000
 READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
+LOOKUP = ToolAnnotations(read_only_hint=True, open_world_hint=True)
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
 DELETE = ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=False)
 DEVICES = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True)
@@ -124,11 +136,24 @@ def _json(r: httpx.Response) -> Any:
         return r.text
 
 
+def _code_file(path: str) -> str:
+    try:
+        with Path(path).expanduser().open(encoding="utf-8", errors="replace") as f:
+            text = f.read(MAX_CODE_FILE + 1)
+    except OSError as e:
+        raise ToolError(f"cannot read {path}: {e.strerror}") from None
+    if len(text) > MAX_CODE_FILE:
+        raise ToolError(f"{path} is too large for a code file")
+    return text
+
+
 def _dry(dry_run: bool) -> dict | None:
     return {"dry_run": "true"} if dry_run else None
 
 
-def build_server(api: Api) -> MCPServer:
+def build_server(api: Api, archive: Archive | None = None, bridge: list[str] | None = None,
+                 backups: Path = BACKUPS) -> MCPServer:
+    archive = archive or Archive()
     server = MCPServer("myharmony", instructions=INSTRUCTIONS)
 
     @server.tool(annotations=READ)
@@ -142,9 +167,12 @@ def build_server(api: Api) -> MCPServer:
         globals_ = await api.call("GET", "/api/global-buttons")
         remote = await api.call("GET", "/api/remote")
         ir_device = await api.call("GET", "/api/ir")
+        remotes = [{k: r[k] for k in ("id", "name", "activities", "load")}
+                   | {"screen_characters": r["screen"]["chars"] if r["screen"] else None}
+                   for r in (await api.call("GET", "/api/remotes"))["remotes"]]
         api.revision = devices["revision"]
         return {"simulate": remote["simulate"], "revision": devices["revision"],
-                "ir_device": ir_device,
+                "ir_device": ir_device, "remotes": remotes,
                 "devices": devices["devices"], "activities": activities["activities"],
                 "current_activity": activities["current"],
                 "global_buttons": globals_["global_buttons"],
@@ -160,18 +188,22 @@ def build_server(api: Api) -> MCPServer:
                             id: str | None = None, devices: dict | None = None,
                             roles: dict | None = None, on_start: list | None = None,
                             buttons: dict | None = None,
+                            short_name: str | None = None, screen: list | None = None,
                             dry_run: bool = False) -> dict[str, Any]:
         """Create an activity, or change one.
 
         create: a new activity; `id` defaults to one made from `name`. Refused if the id
         exists. devices: {device_id: {power: "on"|"off", input?: input_name}}.
         roles: {role: device_id}. on_start: steps. buttons: {button: steps}.
+        short_name: for a remote's small screen. screen: entries on that screen while the
+        activity runs, [{label, steps}] (replaces the whole list).
         update: change an existing activity by `id`; only the fields given are replaced
         (renaming keeps the id). dry_run: check and preview without saving."""
         if mode == "create":
             act_id = id or slug(name)
             body = {"name": name, "devices": devices or {}}
-            for key, value in (("roles", roles), ("on_start", on_start), ("buttons", buttons)):
+            for key, value in (("roles", roles), ("on_start", on_start), ("buttons", buttons),
+                               ("short_name", short_name), ("screen", screen)):
                 if value is not None:
                     body[key] = value
             result = await api.call("PUT", f"/api/activities/{act_id}", json=body, write=True,
@@ -182,7 +214,8 @@ def build_server(api: Api) -> MCPServer:
             act_id = id
             body = {"name": name}
             for key, value in (("devices", devices), ("roles", roles),
-                               ("on_start", on_start), ("buttons", buttons)):
+                               ("on_start", on_start), ("buttons", buttons),
+                               ("short_name", short_name), ("screen", screen)):
                 if value is not None:
                     body[key] = value
             result = await api.call("PATCH", f"/api/activities/{act_id}", json=body,
@@ -267,20 +300,35 @@ def build_server(api: Api) -> MCPServer:
         return await api.call("POST", f"/api/devices/{device}/learn", write=True,
                               json={"command": command, "replace": replace})
 
-    @server.tool(annotations=WRITE)
-    async def import_codes(device: str, path: str, mapping: dict[str, str] | None = None,
-                           replace: bool = False) -> dict[str, Any]:
-        """Take IR codes from a Flipper .ir file on this computer. Without mapping: lists
-        the names in the file and changes nothing. mapping: {command: name in the file};
-        new commands are created. replace: overwrite existing codes. Sends nothing."""
+    async def looked_up(search: Any) -> Any:
         try:
-            with Path(path).expanduser().open(encoding="utf-8", errors="replace") as f:
-                text = f.read(MAX_CODE_FILE + 1)
-        except OSError as e:
-            raise ToolError(f"cannot read {path}: {e.strerror}") from None
-        if len(text) > MAX_CODE_FILE:
-            raise ToolError(f"{path} is too large for a code file")
-        body: dict[str, Any] = {"file": text, "replace": replace}
+            return await search
+        except ArchiveError as e:
+            raise ToolError(str(e)) from None
+
+    @server.tool(annotations=LOOKUP)
+    async def find_models(manufacturer: str, text: str) -> dict[str, Any]:
+        """Models of a brand in the public code archive whose name contains `text`, best match
+        first. Reads public files on the internet; sends nothing to any device."""
+        return {"models": await looked_up(archive.models(manufacturer, text))}
+
+    @server.tool(annotations=WRITE)
+    async def import_codes(device: str, path: str | None = None,
+                           manufacturer: str | None = None, model: str | None = None,
+                           mapping: dict[str, str] | None = None,
+                           replace: bool = False) -> dict[str, Any]:
+        """Take IR codes for a device, from the public archive (manufacturer and model, as
+        find_models shows them) or from a Flipper .ir file on this computer (path). Without
+        mapping: lists the names and changes nothing. mapping: {command: name in the
+        source}; new commands are created. replace: overwrite existing codes. Sends
+        nothing."""
+        if path is not None and manufacturer is None and model is None:
+            source: dict[str, Any] = {"file": _code_file(path)}
+        elif path is None and manufacturer and model:
+            source = {"commands": await looked_up(archive.commands(manufacturer, model))}
+        else:
+            raise ToolError("give either path, or manufacturer and model")
+        body = source | {"replace": replace}
         if mapping is not None:
             body["mapping"] = mapping
         return await api.call("POST", f"/api/devices/{device}/codes", json=body,
@@ -291,6 +339,22 @@ def build_server(api: Api) -> MCPServer:
         """Controls a real device (unless the server is in simulation mode): sends one
         command once. Only when the owner asks to try it."""
         return await api.call("POST", f"/api/devices/{device}/test", json={"command": command})
+
+    @server.tool(annotations=WRITE)
+    async def save_remote(id: str, activities: list[str] | None) -> dict[str, Any]:
+        """Which activities a remote has, and their order; null = all of them."""
+        return await api.call("PATCH", f"/api/remotes/{id}", json={"activities": activities},
+                              write=True)
+
+    @server.tool(annotations=DEVICES)
+    async def load_remote(id: str, dry_run: bool = False) -> dict[str, Any]:
+        """Writes the setup onto a real remote connected to this computer by USB, after a
+        backup, and checks it. Takes a minute or two. dry_run: build and check only, the
+        remote is not touched. Only when the owner asks for it. Tell the owner what it says,
+        above all what is not on the remote."""
+        said: list[str] = []
+        ok = await load(api.client, id, bridge or bridge_command(), backups, dry_run, said.append)
+        return {"ok": ok, "said": said}
 
     return server
 

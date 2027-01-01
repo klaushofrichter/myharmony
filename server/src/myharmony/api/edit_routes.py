@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from myharmony.buttons import BUTTONS, ROLE_BUTTONS
 from myharmony.config.edit import WriteResult, device_uses, devices_used
-from myharmony.config.model import Activity, Config, Device, missing_codes
+from myharmony.config.model import Activity, Config, Device, ir_codes, missing_codes
 from myharmony.config.service import Change, ConfigService, EditError
 from myharmony.config.store import dump_config_yaml
 from myharmony.ids import ID_PATTERN
@@ -132,7 +132,12 @@ def add_edit_routes(app: FastAPI, service: ConfigService, auth: list) -> None:
             gone = [b for b, target in buttons.items() if target == act_id]
             for b in gone:
                 del buttons[b]
-            return [f"global button '{b}' removed" for b in gone]
+            notes = [f"global button '{b}' removed" for b in gone]
+            for remote_id, remote in raw.get("remotes", {}).items():
+                if act_id in (remote.get("activities") or []):
+                    remote["activities"].remove(act_id)
+                    notes.append(f"removed from remote '{remote_id}'")
+            return notes
         return await service.write(change, **write_params(request))
 
     # ---- devices -------------------------------------------------------------
@@ -141,7 +146,7 @@ def add_edit_routes(app: FastAPI, service: ConfigService, auth: list) -> None:
         dev = cfg.devices[dev_id]
         return {"id": dev_id, "name": dev.name, "drivers": dev.drivers,
                 "inputs": list(dev.inputs), "commands": list(dev.commands),
-                "missing_codes": missing_codes(dev),
+                "missing_codes": missing_codes(dev), "ir_commands": list(ir_codes(dev)),
                 "power": dev.power.model_dump(),
                 "used_by": [a for a, act in cfg.activities.items() if dev_id in devices_used(act)]}
 

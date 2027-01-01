@@ -20,11 +20,20 @@ class DeviceState(BaseModel):
     source: Literal["assumed", "queried"] = "assumed"
 
 
+class Loaded(BaseModel):
+    """What a remote was last loaded with: hashes and names, never codes."""
+    fingerprint: str | None  # None = something, but we don't know what
+    parts: dict[str, str] = {}
+    names: dict[str, str] = {}
+    at: str  # ISO-8601 UTC
+
+
 class StateStore:
     def __init__(self, path: Path | None):
         self.path = Path(path) if path is not None else None
         self.current_activity: str | None = None
         self._devices: dict[str, DeviceState] = {}
+        self.loaded: dict[str, Loaded] = {}  # by remote id
 
     def get(self, device_id: str) -> DeviceState:
         return self._devices.get(device_id, DeviceState()).model_copy()
@@ -42,6 +51,7 @@ class StateStore:
         data = {
             "current_activity": self.current_activity,
             "devices": {k: v.model_dump() for k, v in self._devices.items()},
+            "loaded": {k: v.model_dump() for k, v in self.loaded.items()},
         }
         atomic_write_text(self.path, json.dumps(data, indent=1))
 
@@ -54,10 +64,14 @@ class StateStore:
             store._devices = {
                 k: DeviceState.model_validate(v) for k, v in data.get("devices", {}).items()
             }
+            store.loaded = {
+                k: Loaded.model_validate(v) for k, v in data.get("loaded", {}).items()
+            }
         except FileNotFoundError:
             pass
         except Exception as e:  # noqa: BLE001 - corrupt file: start empty, never refuse to run
             log.warning("ignoring unreadable state file %s: %s", path, e)
             store.current_activity = None
             store._devices = {}
+            store.loaded = {}
         return store

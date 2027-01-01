@@ -10,7 +10,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? 'line' : 'list',
   timeout: 30_000,
-  use: { baseURL: BASE, trace: 'retain-on-failure', colorScheme: 'dark' },
+  use: { baseURL: BASE, trace: process.env.CI ? 'retain-on-failure' : 'off', colorScheme: 'dark' },
   projects: [
     { name: 'phone', use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, hasTouch: true } },
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },

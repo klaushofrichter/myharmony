@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { login, sent, startActivity } from './helpers';
+import { expect } from '@playwright/test';
+import { counter, login, sent, startActivity, test } from './helpers';
 
 test('wrong secret is refused', async ({ page }) => {
   await page.goto('/');
@@ -29,24 +29,24 @@ test('a device that could not be turned off is named', async ({ page }) => {
 test('holding Vol + repeats until release', async ({ page }) => {
   await login(page);
   await startActivity(page, 'Watch Apple TV');
-  const before = (await sent(page)).filter((s) => s === 'avr: VolumeUp').length;
+  const count = await counter(page, 'avr: VolumeUp');
   const vol = page.locator('[data-button="VolumeUp"]');
   await vol.hover();
   await page.mouse.down();
   await page.waitForTimeout(700);
   await page.mouse.up();
   await page.waitForTimeout(300);
-  const afterRelease = (await sent(page)).filter((s) => s === 'avr: VolumeUp').length;
-  expect(afterRelease - before).toBeGreaterThanOrEqual(2);
+  const afterRelease = await count();
+  expect(afterRelease).toBeGreaterThanOrEqual(2);
   await page.waitForTimeout(1000);
-  const later = (await sent(page)).filter((s) => s === 'avr: VolumeUp').length;
+  const later = await count();
   expect(later).toBe(afterRelease);
 });
 
 test('a long hold goes on as long as the finger is down', async ({ page }) => {
   await login(page);
   await startActivity(page, 'Watch Apple TV');
-  const count = async () => (await sent(page)).filter((s) => s === 'avr: VolumeUp').length;
+  const count = await counter(page, 'avr: VolumeUp');
   await page.locator('[data-button="VolumeUp"]').hover();
   await page.mouse.down();
   await page.waitForTimeout(3200); // longer than the server waits for a confirmation

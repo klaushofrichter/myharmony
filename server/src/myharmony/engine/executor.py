@@ -18,7 +18,13 @@ from pydantic import BaseModel
 
 from myharmony.config.model import OFF, CommandStep, Config, DelayStep, WaitForStep
 from myharmony.drivers.base import Driver, DriverError, DriverRegistry, MissingCode
-from myharmony.engine.planner import PlannedStep, plan_fix, plan_switch
+from myharmony.engine.planner import (
+    PlannedStep,
+    assumed_states,
+    plan_fix,
+    plan_switch,
+    toggle_only,
+)
 from myharmony.engine.router import repeats_while_held, resolve_button
 from myharmony.engine.state import StateStore
 
@@ -49,6 +55,10 @@ class _Abort(Exception):
     pass
 
 
+class ScreenChanged(Exception):
+    """The tapped entry is no longer what the remote's screen shows."""
+
+
 @dataclass
 class _Hold:
     device: str
@@ -74,6 +84,7 @@ class Executor:
         self._lock = asyncio.Lock()
         self._holds: dict[str, _Hold] = {}
         self.history: deque[SendRecord] = deque(maxlen=HISTORY_SIZE)
+        self.sends = 0  # all of them, also those the history dropped
 
     # ---- public API -------------------------------------------------------
 
@@ -89,6 +100,16 @@ class Executor:
         async with self._lock:
             return await self._start_locked(target)
 
+    async def assume(self, activity: str) -> RunResult:
+        """The activity was started without the server, by a real remote: send nothing."""
+        async with self._lock:
+            await self._stop_all_holds_locked()
+            for device, state in assumed_states(self.config, activity).items():
+                self.state.set(device, source="assumed", **state)
+            self.state.current_activity = activity
+            self.state.save()
+            return RunResult(ok=True)
+
     async def fix(self) -> RunResult:
         async with self._lock:
             await self._stop_all_holds_locked()
@@ -99,6 +120,15 @@ class Executor:
     async def press(self, button: str) -> RunResult:
         async with self._lock:
             return await self._press_locked(button)
+
+    async def press_screen(self, activity: str, index: int, label: str) -> RunResult:
+        """An entry on the remote's screen; ScreenChanged if it is not there any more."""
+        async with self._lock:
+            act = self.config.activities.get(activity)
+            if act is None or activity != self.state.current_activity \
+                    or not 0 <= index < len(act.screen) or act.screen[index].label != label:
+                raise ScreenChanged
+            return await self._run([PlannedStep(step=s) for s in act.screen[index].steps])
 
     async def send_command(self, device: str, command: str) -> RunResult:
         """One command of one device, once: for trying it out. Changes no state."""
@@ -173,8 +203,14 @@ class Executor:
     async def _start_locked(self, target: str | None) -> RunResult:
         await self._stop_all_holds_locked()
         same = target == self.state.current_activity
-        plan = plan_switch(self.config, self.state.all(), target, include_extras=not same)
+        # A remote that was loaded switches devices by itself, so memory may be wrong.
+        resend = bool(self.state.loaded)
+        plan = plan_switch(self.config, self.state.all(), target, include_extras=not same,
+                           resend=resend)
         result = await self._run(plan)
+        if resend:
+            result.warnings += [f"{name} was left alone: it has only a power toggle"
+                                for name in toggle_only(self.config, target)]
         if result.ok:
             self.state.current_activity = target
         self.state.save()
@@ -216,6 +252,7 @@ class Executor:
             await drv.send(device, action, command=command)
         except DriverError as e:
             failure = e
+        self.sends += 1
         self.history.append(SendRecord(at=at, device=device, command=command, driver=drv.name,
                                        ok=failure is None,
                                        error=None if failure is None else str(failure)))

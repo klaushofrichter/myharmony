@@ -81,3 +81,12 @@ def test_diff_shows_that_a_code_changed_but_not_the_code():
 def test_diff_of_a_first_code():
     diff = yaml_diff(with_code({}), with_code({"protocol": "nec", "address": 4, "command": 8}))
     assert "-        esp_ir: {}" in diff and "+        esp_ir: <nec code " in diff
+
+
+def test_summary_remotes():
+    def edit(raw):
+        raw["remotes"] = {"harmony-550": {"activities": ["play_ps5"]}}
+    after = changed(edit)
+    assert summarize(base(), after) == "remote 'harmony-550' added"
+    after.remotes["harmony-550"].activities = []
+    assert summarize(changed(edit), after) == "remote 'harmony-550' changed (activities)"

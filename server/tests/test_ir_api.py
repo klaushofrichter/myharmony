@@ -8,6 +8,7 @@ from conftest import FIX
 from fake_board import FakeBoard
 from test_ir_flipper import FILE
 from test_ir_link import link_to, until
+from test_ir_pronto import written
 
 from myharmony.api.app import create_app
 from myharmony.drivers.esp_ir import EspIrDriver
@@ -188,6 +189,27 @@ async def test_import_lists_names_then_stores_the_chosen_ones(client, board):
     assert await mapping(client, "PowerToggle") == {"fake": {}, "esp_ir": NEC}
     assert [e["source"] for e in await entries(client)] == ["api", "initial"]
     assert board.played == []
+
+
+async def test_codes_from_an_archive_record(client, board):
+    record = [{"name": "PowerOff"} | written(encode(NEC)), {"name": "Broken", "pronto": "0000"}]
+    r = await client.post("/api/devices/tv/codes", json={"commands": record})
+    assert r.json() == {"names": ["PowerOff"], "unusable": {"Broken": "unreadable timings"}}
+    r = await client.post("/api/devices/tv/codes",
+                          json={"commands": record, "mapping": {"PowerOff": "PowerOff"}})
+    assert r.status_code == 200 and r.json()["stored"] == ["PowerOff"]
+    assert record[0]["pronto"][:30] not in r.text and "address" not in r.text
+    assert await mapping(client, "PowerOff") == {"esp_ir": NEC}
+    assert board.played == []
+
+
+async def test_codes_come_from_exactly_one_source(client):
+    record = [{"name": "PowerOff"} | written(encode(NEC))]
+    for body in ({}, {"file": FILE, "commands": record}, {"commands": []},
+                 {"commands": record * 1001}, {"commands": [{"pronto": "0000 1234"}]}):
+        r = await client.post("/api/devices/tv/codes", json=body)
+        assert r.status_code == 422 and "1234" not in r.text
+        assert record[0]["pronto"][:30] not in r.text
 
 
 async def test_import_problems_change_nothing(client):

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Loads the setup onto a remote connected to this computer: tools/load-remote harmony-550
+# Needs MYHARMONY_URL and MYHARMONY_SECRET_FILE, like Claude's myharmony tools.
+here="$(cd "$(dirname "$0")/.." && pwd)"
+exec "$here/server/.venv/bin/python" -m myharmony.loader "$@"
