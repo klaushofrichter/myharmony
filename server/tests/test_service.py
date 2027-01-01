@@ -3,7 +3,6 @@ import os
 
 import pytest
 from conftest import FIX
-
 from myharmony.config.edit import revision
 from myharmony.config.service import ConfigService, EditError
 from myharmony.config.store import load_config

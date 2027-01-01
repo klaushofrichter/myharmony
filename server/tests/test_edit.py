@@ -1,5 +1,4 @@
 from conftest import FIX
-
 from myharmony.config.edit import summarize, yaml_diff
 from myharmony.config.store import load_config, validate_raw
 

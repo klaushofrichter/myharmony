@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 from collections.abc import Iterable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
 
@@ -24,6 +25,7 @@ from myharmony.drivers.simulated import SimulatedDriver
 from myharmony.engine.executor import Executor, RunResult
 from myharmony.engine.state import StateStore
 from myharmony.importer.harmony import ImportReport, import_harmony
+from myharmony.ir.link import IrLink
 from myharmony.simulate import button_actions, check_data
 
 COOKIE = "mh_session"
@@ -72,9 +74,11 @@ def session_value(secret: str) -> str:
 
 def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterable[Driver],
                *, cookie_secure: bool = False, simulate: bool = False,
-               web_dir: Path | None = None) -> FastAPI:
+               web_dir: Path | None = None,
+               ir_link: IrLink | None = None) -> FastAPI:
     """simulate=True: every configured command succeeds without hardware (SimulatedDriver).
-    web_dir: the built web app, served without login (the API keeps its auth)."""
+    web_dir: the built web app, served without login (the API keeps its auth).
+    ir_link: the IR device's connection, kept open while the app runs."""
     config_path, state_path = Path(config_path), Path(state_path)
     config = load_config(config_path) if config_path.exists() else Config(devices={})
     registry = DriverRegistry(drivers, simulated=SimulatedDriver() if simulate else None)
@@ -92,7 +96,17 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
             return
         raise HTTPException(status_code=401, detail="login required")
 
-    app = FastAPI(title="myharmony")
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if ir_link is not None:
+            await ir_link.start()
+        try:
+            yield
+        finally:
+            if ir_link is not None:
+                await ir_link.stop()
+
+    app = FastAPI(title="myharmony", lifespan=lifespan)
 
     @app.exception_handler(EditError)
     async def edit_error(request: Request, e: EditError):
@@ -162,6 +176,10 @@ def create_app(config_path: Path, state_path: Path, secret: str, drivers: Iterab
         return {"simulate": simulate, "current": current,
                 "activities": [{"id": k, "name": a.name} for k, a in cfg.activities.items()],
                 "buttons": buttons}
+
+    @app.get("/api/ir", dependencies=auth)
+    async def ir_status():
+        return ir_link.status() if ir_link is not None else {"configured": False}
 
     @app.get("/api/check", dependencies=auth)
     async def check():

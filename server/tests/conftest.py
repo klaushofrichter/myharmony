@@ -2,7 +2,6 @@ from pathlib import Path
 
 import pytest
 import yaml
-
 from myharmony.config.model import Config
 
 FIX = Path(__file__).parent / "fixtures"

@@ -1,0 +1,93 @@
+"""The esp_ir driver: stored codes become signals on the IR device."""
+
+import asyncio
+
+import pytest
+from fake_board import FakeBoard
+from myharmony.config.store import validate_raw
+from myharmony.drivers.base import DriverError, DriverRegistry
+from myharmony.drivers.esp_ir import EspIrDriver
+from myharmony.engine.executor import Executor
+from myharmony.engine.state import StateStore
+from myharmony.ir.codes import encode
+from test_ir_link import link_to, until
+
+CODE = {"protocol": "nec", "address": 4, "command": 8}
+
+
+@pytest.fixture
+async def rig(basic_raw):
+    """(board, link, executor) with IR codes for the receiver, in Watch Apple TV."""
+    avr = basic_raw["devices"]["avr"]
+    avr["drivers"] = ["esp_ir"]
+    avr["commands"] = {k: {"esp_ir": CODE | {"command": i}} for i, k in enumerate(avr["commands"])}
+    async with FakeBoard() as board:
+        link = link_to(board)
+        await link.start()
+        await until(lambda: link.status()["connected"])
+        ex = Executor(validate_raw(basic_raw), DriverRegistry([EspIrDriver(link)]),
+                      StateStore(None))
+        ex.state.current_activity = "watch_appletv"
+        yield board, link, ex
+        await link.stop()
+
+
+def signals(board):
+    return [(kind, m["intro"]) for kind, m in board.played]
+
+
+def intro(command):
+    return encode(CODE | {"command": command}).intro
+
+
+async def test_press_plays_the_code_once(rig):
+    board, _link, ex = rig
+    assert (await ex.press("Mute")).ok
+    (kind, msg), = board.played
+    assert kind == "send" and msg["count"] == 0 and msg["carrier"] == 38000
+    assert msg["intro"] == intro(6)
+
+
+async def test_hold_is_native_and_stops(rig):
+    board, _link, ex = rig
+    assert (await ex.button_down("VolumeUp")).ok
+    assert (await ex.button_up("VolumeUp")).ok
+    assert signals(board) == [("hold", intro(4))] and board.hold_ends == ["stop"]
+
+
+async def test_quick_holds_and_a_press_in_between(rig):
+    board, _link, ex = rig
+    await asyncio.gather(ex.button_down("VolumeUp"), ex.button_down("VolumeDown"),
+                         ex.press("Mute"))
+    assert signals(board) == [("hold", intro(4)), ("hold", intro(5)), ("send", intro(6))]
+    assert board.hold_ends == ["new signal", "new signal"]
+    assert (await ex.button_up("VolumeUp")).ok and (await ex.button_up("VolumeDown")).ok
+
+
+async def test_release_after_the_link_dropped(rig):
+    board, link, ex = rig
+    await ex.button_down("VolumeUp")
+    await board.drop()
+    await until(lambda: board.hold_ends == ["link lost"])
+    assert (await ex.button_up("VolumeUp")).ok
+    await until(lambda: link.status()["connected"])
+    assert (await ex.press("Mute")).ok
+
+
+async def test_no_answer_names_the_command(rig):
+    board, _link, ex = rig
+    board.silent = True
+    r = await ex.press("Mute")
+    assert not r.ok and "avr.Mute" in r.error
+
+
+def test_problems():
+    assert EspIrDriver(None).problem("avr", CODE, command="Mute") == "no IR device is configured"
+    online = EspIrDriver(object())
+    assert online.problem("avr", {}, command="Mute") == "no code yet for avr.Mute"
+    assert online.problem("avr", CODE, command="Mute") is None
+
+
+async def test_without_a_device_sending_is_an_error():
+    with pytest.raises(DriverError):
+        await EspIrDriver(None).send("avr", CODE, command="Mute")

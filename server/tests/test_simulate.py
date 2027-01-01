@@ -1,7 +1,6 @@
 """Dry-run of a configuration: what each activity, switch and button would send."""
 
 from conftest import FIX
-
 from myharmony.__main__ import main
 from myharmony.config.model import Config, DelayStep, WaitForStep
 from myharmony.simulate import (

@@ -3,7 +3,6 @@ import json
 import httpx
 import pytest
 from conftest import FIX
-
 from myharmony.api.app import create_app
 from myharmony.config.history import History
 from myharmony.config.store import load_config
