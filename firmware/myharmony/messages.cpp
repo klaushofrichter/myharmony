@@ -147,10 +147,12 @@ void handleMessage(const char* input, bool usb, Reply reply) {
   if (usb && t == "wifi.set") {
     const char *ssid = text(message.p, "ssid"), *password = text(message.p, "password"),
                *token = text(message.p, "token");
-    if (!ssid || !*ssid || !password || !token || strlen(token) < 32) {
-      return fail(id, reply, "invalid", "ssid, password and a token of 32 or more are needed");
+    if (!ssid || !*ssid || strlen(ssid) > 32 || !password || strlen(password) > 64 || !token ||
+        strlen(token) < 32 || strlen(token) > 128) {
+      return fail(id, reply, "invalid",
+                  "needed: ssid (up to 32), password (up to 64), token (32 to 128 characters)");
     }
-    wifiSet(ssid, password, token);
+    if (!wifiSet(ssid, password, token)) return fail(id, reply, "invalid", "could not be stored");
     return ok(id, reply);
   }
   if (usb && t == "wifi.status") {
@@ -164,6 +166,6 @@ void handleMessage(const char* input, bool usb, Reply reply) {
 }
 
 void handleDisconnect() {
-  irStop(nullptr);
+  irDrop();
   irCancelLearn();
 }

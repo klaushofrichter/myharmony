@@ -24,5 +24,6 @@ void irBegin();
 bool irSend(const Signal& signal, int count, Done finished);  // false: too much waiting
 bool irHold(const Signal& signal, Done started);
 bool irStop(Done stopped);
+void irDrop();  // stop, and forget whatever is waiting
 bool irLearn(long timeoutMs, Recorded done);  // false: already learning
 void irCancelLearn();

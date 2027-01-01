@@ -14,7 +14,6 @@ import sys
 import time
 
 import serial
-
 from myharmony.ir.codes import decode, encode
 
 TIMES_EACH = 10

@@ -73,10 +73,11 @@ for the radio, Bluetooth and standalone mode, but contains no code for them.
 - One source tree; `boards.h` holds pins per board, chosen at build time. Partition
   table with two app slots, so an update can be rolled back.
 - **Link.** WebSocket server on port 80, path `/ws`, JSON text messages; the
-  myharmony server connects out to it. The token is in the upgrade request
-  (`Authorization: Bearer`). The core's server cannot refuse before the upgrade, so a
-  wrong token is accepted and closed at once, before any message is handled and
-  without disturbing the current client. One client at a time; a new valid client replaces the
+  myharmony server connects out to it. The token is in the first
+  message, `hello`. **[changed while building]**: not in the upgrade request, which the
+  core's server answers without showing it to the firmware. Without the right token the
+  connection is closed, before any other message is handled and without disturbing the
+  current client. One client at a time; a new valid client replaces the
   old one. Both sides ping every 5 s; 15 s of silence closes the link.
 - **Messages.** Each request has an `id`; each gets one reply with the same `id` and
   `ok`, or `error` (a short code) and `message`. Unknown types are an error, and

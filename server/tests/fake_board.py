@@ -62,7 +62,12 @@ class FakeBoard:
             self.hold_ends.append(why)
 
     async def _handle(self, ws) -> None:
-        if ws.request.headers.get("Authorization") != f"Bearer {self.token}":
+        # The board's web server hides the connection request, so the token is in "hello".
+        try:
+            first = json.loads(await ws.recv())
+        except ConnectionClosed:
+            return
+        if first.get("type") != "hello" or first.get("token") != self.token:
             await ws.close()
             return
         self.clients += 1
@@ -70,7 +75,7 @@ class FakeBoard:
         if old is not None:
             self._end_hold("new client")
             await old.close()
-        tasks = set()
+        tasks = {asyncio.create_task(self._answer(ws, first))}
         try:
             async for text in ws:
                 task = asyncio.create_task(self._answer(ws, json.loads(text)))

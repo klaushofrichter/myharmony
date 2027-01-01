@@ -46,5 +46,15 @@ int main() {
   CHECK(!sameToken("abc", "abd"));
   CHECK(!sameToken("abc", "ab"));
   CHECK(!sameToken("", ""));                    // no token set: nobody gets in
+  for (size_t step = 1; step < 9; step++) {      // found however the text is cut up
+    std::string text = "xxboard:board:one;yy";
+    Finder one("board:one;"), two("board:two;");
+    for (size_t i = 0; i < text.size(); i += step) {
+      std::string part = text.substr(i, step);
+      one.add(part.data(), part.size());
+      two.add(part.data(), part.size());
+    }
+    CHECK(one.found() && !two.found());
+  }
   printf("%d checks passed\n", checks);
 }

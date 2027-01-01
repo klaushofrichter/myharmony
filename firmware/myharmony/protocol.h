@@ -21,3 +21,15 @@ std::vector<Chunk> chunks(const std::vector<long>& times);
 
 // Takes equally long wherever the difference is. An empty expected token matches nothing.
 bool sameToken(const std::string& expected, const std::string& given);
+
+// Looks for a text in data that arrives in pieces.
+class Finder {
+ public:
+  explicit Finder(std::string text) : text_(std::move(text)) {}
+  void add(const char* data, size_t size);
+  bool found() const { return found_; }
+
+ private:
+  std::string text_, tail_;
+  bool found_ = false;
+};

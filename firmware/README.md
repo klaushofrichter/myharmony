@@ -9,11 +9,41 @@ on and off times. MIT license, no third-party libraries beyond the Arduino ESP32
 | LILYGO T-Embed CC1101 Plus | `t-embed` |
 | M5Stack AtomS3 Lite with the IR Unit on its Grove port | `atoms3-lite` |
 
+## Set up a board
+
+Connect it by USB and run this in a terminal (needs Python 3 and `arduino-cli` with the
+`esp32:esp32` core 3.3.11):
+
+```bash
+firmware/setup.sh
+```
+
+It lists the connected boards, and you pick one. It asks for the Wi-Fi name and password
+(2.4 GHz), saves what is on the board to `backup/firmware/`, writes this firmware, and
+prints the two settings the server needs. The password goes to the board only. The
+token is made up by the script and also kept in `~/.config/myharmony/ir-token`.
+
+To go back to the old firmware: `firmware/.venv/bin/esptool --port <port> write-flash 0
+backup/firmware/<file>`.
+
+Later versions go over the Wi-Fi:
+
+```bash
+firmware/update.sh t-embed http://<address of the board>
+```
+
+The board restarts with the new version. If that can't join the Wi-Fi within a minute,
+the board goes back to the version before.
+
+The link is not encrypted: anyone who can read your home network's traffic can read the
+token. Use it on a network you trust.
+
 ## Build and test
 
 ```bash
 firmware/build.sh t-embed        # needs arduino-cli and the esp32:esp32 core 3.3.11
 firmware/test/run.sh             # the parts that need no board
+pytest firmware/test             # the setup script
 ```
 
 `bench.py` checks two boards against each other: on USB, 20 to 50 cm apart, facing
@@ -34,7 +64,7 @@ has an `id` and a `type` and gets one answer with the same `id`, and `ok: true` 
 
 | Request | Fields | Answer |
 |---|---|---|
-| `hello` | | `protocol`, `board`, `version`, `mac`, `features`, `rssi`, `uptime_s` |
+| `hello` | `token` (WebSocket only; must be the first message) | `protocol`, `board`, `version`, `mac`, `features`, `rssi`, `uptime_s` |
 | `ir.send` | `carrier`, `intro`, `repeat`, `count` | when it has been played |
 | `ir.hold` | `carrier`, `intro`, `repeat` | when it starts; ends with `ir.stop`, another signal, a lost connection, or after 10 s |
 | `ir.stop` | | when nothing is playing |

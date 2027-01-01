@@ -19,3 +19,5 @@ arduino-cli compile --warnings default \
   -b "esp32:esp32:esp32s3:CDCOnBoot=cdc,USBMode=hwcdc,FlashSize=$flash,PartitionScheme=$parts" \
   --build-property "compiler.cpp.extra_flags=-D$define" \
   --build-path "$PWD/build/work-$1" --output-dir "$PWD/build/$1" myharmony
+# the small file that selects the first program slot, needed for a complete install
+cp "$(arduino-cli config get directories.data)/packages/esp32/hardware/esp32/$core/tools/partitions/boot_app0.bin" "build/$1/"

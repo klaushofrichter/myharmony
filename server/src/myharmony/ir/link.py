@@ -103,15 +103,15 @@ class IrLink:
 
     async def _connection(self) -> None:
         """One connection from open to close. LinkError if it never became usable."""
-        async with connect(self._url, additional_headers={"Authorization": f"Bearer {self._token}"},
-                           ping_interval=self._ping_s,
+        async with connect(self._url, ping_interval=self._ping_s,
                            ping_timeout=self._silence_s - self._ping_s,
                            open_timeout=self._answer_s, close_timeout=1, proxy=None,
                            max_size=2**18, logger=_quiet) as ws:
             reader = asyncio.create_task(self._read(ws))
             try:
                 try:
-                    hello = await self._ask(ws, "hello", self._answer_s, {})
+                    hello = await self._ask(ws, "hello", self._answer_s,
+                                            {"token": self._token})
                 except LinkError as e:
                     if e.code == "offline":  # a wrong token is closed without a word
                         raise LinkError("offline", "the IR device closed the connection: check "
@@ -148,7 +148,7 @@ class IrLink:
                         LinkError("offline", "the connection to the IR device was lost"))
 
 
-# The library logs request headers (the token) and every message (the codes) at debug level.
+# The library logs every message (the token, the codes) at debug level.
 _quiet = logging.getLogger("myharmony.ir.websocket")
 _quiet.setLevel(logging.ERROR)
 _quiet.propagate = False

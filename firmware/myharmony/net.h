@@ -4,7 +4,8 @@
 
 void netBegin();
 void netLoop();
-void wifiSet(const char* ssid, const char* password, const char* token);  // kept over restarts
+// Kept over restarts. False: could not be stored.
+bool wifiSet(const char* ssid, const char* password, const char* token);
 bool wifiUp();
 int wifiSignal();
 std::string wifiAddress();

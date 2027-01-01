@@ -49,3 +49,10 @@ bool sameToken(const std::string& expected, const std::string& given) {
   for (size_t i = 0; i < expected.size(); i++) diff |= expected[i] ^ given[i];
   return diff == 0;
 }
+
+void Finder::add(const char* data, size_t size) {
+  if (found_) return;
+  tail_.append(data, size);
+  found_ = tail_.find(text_) != std::string::npos;
+  if (tail_.size() >= text_.size()) tail_.erase(0, tail_.size() - text_.size() + 1);
+}

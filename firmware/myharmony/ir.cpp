@@ -188,6 +188,12 @@ bool irSend(const Signal& s, int count, Done finished) {
 bool irHold(const Signal& s, Done started) { return add(new Job{Job::HOLD, s, 0, started}); }
 bool irStop(Done stopped) { return add(new Job{Job::STOP, {}, 0, stopped}); }
 
+void irDrop() {
+  Job* job;
+  while (xQueueReceive(jobs, &job, 0) == pdTRUE) delete job;
+  irStop(nullptr);
+}
+
 bool irLearn(long timeoutMs, Recorded done) {
   if (learning.exchange(true)) return false;
   cancelled = false;
