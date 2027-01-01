@@ -54,7 +54,7 @@ PYTHONPATH=server/src python firmware/bench.py <port 1> <port 2>   # needs pyser
 ```
 
 Last run, 2026-12-31: every format 10/10 in both directions, all hold and limit
-checks passed.
+checks passed, with the Wi-Fi code running.
 
 ## Messages
 
