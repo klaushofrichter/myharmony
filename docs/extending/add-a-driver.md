@@ -11,6 +11,7 @@ Read these first; together they are the worked example:
 | `server/src/myharmony/drivers/base.py` | the interface, class `Driver` |
 | `server/src/myharmony/drivers/esp_ir.py` | a complete driver, small because the connection is elsewhere |
 | `server/src/myharmony/ir/link.py` | the connection: reconnects, times out, never blocks the server |
+| `server/src/myharmony/drivers/denon_avr.py` | a complete driver for a network protocol: it connects at the first command, and `server/tests/fake_denon.py` plays the receiver |
 | `server/tests/fake_board.py` | the other side, played by the test |
 | `server/tests/test_esp_ir.py` | the driver's tests, through the real engine |
 

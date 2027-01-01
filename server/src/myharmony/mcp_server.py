@@ -300,6 +300,15 @@ def build_server(api: Api, archive: Archive | None = None, bridge: list[str] | N
         return await api.call("POST", f"/api/devices/{device}/learn", write=True,
                               json={"command": command, "replace": replace})
 
+    @server.tool(annotations=WRITE)
+    async def use_denon_network(device: str, dry_run: bool = False) -> dict[str, Any]:
+        """Let the server control a Denon or Marantz receiver over the network, for every
+        command it knows by name; infrared codes stay, for remotes and for commands the
+        network lacks. Takes effect once the server is started with MYHARMONY_DENON_HOST;
+        until then it goes on using infrared. Only for the receiver itself. Sends nothing."""
+        return await api.call("POST", f"/api/devices/{device}/denon", write=True,
+                              params=_dry(dry_run))
+
     async def looked_up(search: Any) -> Any:
         try:
             return await search

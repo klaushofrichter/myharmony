@@ -34,6 +34,19 @@ def _ir_link():
     return IrLink(url, token)
 
 
+def _denon():
+    """The receiver from MYHARMONY_DENON_HOST (host or host:port), or None."""
+    from myharmony.drivers.denon_avr import DenonAvrDriver
+
+    setting = os.environ.get("MYHARMONY_DENON_HOST")
+    if not setting:
+        return None
+    host, _, port = setting.partition(":")
+    if not host or not (port or "23").isdecimal():
+        raise ValueError("MYHARMONY_DENON_HOST must be an address, such as 192.0.2.10")
+    return DenonAvrDriver(host, int(port or 23))
+
+
 def serve() -> int:
     import uvicorn
 
@@ -49,17 +62,19 @@ def serve() -> int:
         print("SIMULATION MODE: commands are logged, nothing is sent to devices", file=sys.stderr)
     try:
         link = None if simulate else _ir_link()
+        denon = None if simulate else _denon()
     except (OSError, ValueError) as e:
         print(e, file=sys.stderr)
         return 2
-    if simulate and os.environ.get("MYHARMONY_IR_URL"):
-        print("MYHARMONY_IR_URL is ignored in simulation mode", file=sys.stderr)
+    for name in ("MYHARMONY_IR_URL", "MYHARMONY_DENON_HOST"):
+        if simulate and os.environ.get(name):
+            print(f"{name} is ignored in simulation mode", file=sys.stderr)
     host, _, port = os.environ.get("MYHARMONY_BIND", "127.0.0.1:8080").rpartition(":")
     app = create_app(
         Path(os.environ.get("MYHARMONY_CONFIG", "/data/config.yaml")),
         Path(os.environ.get("MYHARMONY_STATE", "/data/state.json")),
         secret,
-        drivers=[EspIrDriver(link)],
+        drivers=[EspIrDriver(link), *([denon] if denon else [])],
         ir_link=link,
         cookie_secure=os.environ.get("MYHARMONY_COOKIE_SECURE", "1") == "1",
         simulate=simulate,
