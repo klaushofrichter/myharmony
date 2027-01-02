@@ -468,3 +468,33 @@ async def test_an_input_is_chosen_again_after_an_activity_without_one(basic_raw)
         assert (await ex.start_activity(activity)).ok
     assert "tv: InputHdmi2" in switch_lines(cfg, "smart_tv", "watch_appletv")
     assert "tv.InputHdmi2" in (await ex.start_activity("watch_appletv")).sent
+
+
+HOLD = CommandStep(device="appletv", command="Menu", hold_ms=60)
+
+
+async def test_a_step_can_hold_a_button():
+    cfg, drv, _state, ex = make(supports_hold=True)
+    cfg.activities["watch_appletv"].on_start = [HOLD]
+    await ex.start_activity("watch_appletv")
+    assert [c for c in drv.calls if c[1] == "appletv"] == [
+        ("hold_start", "appletv", "Menu"), ("hold_stop", "appletv", "Menu")]
+
+
+async def test_a_held_step_is_pressed_again_and_again_without_native_hold():
+    cfg, drv, _state, ex = make()
+    ex.repeat_interval_ms = 15
+    cfg.activities["watch_appletv"].on_start = [HOLD]
+    r = await ex.start_activity("watch_appletv")
+    assert r.sent.count("appletv.Menu") == 1 and sent(drv).count("appletv.Menu") >= 3
+
+
+async def test_a_held_step_stops_when_it_is_interrupted():
+    cfg, drv, _state, ex = make(supports_hold=True)
+    cfg.activities["watch_appletv"].on_start = [HOLD.model_copy(update={"hold_ms": 5000})]
+    task = asyncio.create_task(ex.start_activity("watch_appletv"))
+    while ("hold_start", "appletv", "Menu") not in drv.calls:
+        await asyncio.sleep(0.005)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    assert drv.calls[-1] == ("hold_stop", "appletv", "Menu")

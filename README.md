@@ -151,8 +151,9 @@ claude                                                  # in the repo; approve t
 Keep the secret file outside the repo. Changing the setup never sends anything
 to a device. Only `start_activity`, `press_button` and `test_command` do, and Claude Code asks
 before each use; don't allow them permanently unless the server runs in
-simulation mode. Opening apps such as Netflix isn't possible yet: that needs an
-Apple TV network driver.
+simulation mode. Opening an app such as Netflix by its name isn't possible yet: that needs
+an Apple TV network driver. By infrared, a button can open an app by its place on the Apple
+TV's home screen.
 
 The same API works from curl, e.g.:
 

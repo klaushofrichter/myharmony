@@ -13,6 +13,7 @@ from myharmony.ir import codes
 IR_DRIVER = "esp_ir"
 MAX_WAIT_MS = 60_000  # nothing else can be sent during a step, not even "off"
 MAX_REPEAT = 50
+MAX_HOLD_MS = 5000
 
 
 class ConfigError(ValueError):
@@ -28,6 +29,7 @@ class CommandStep(_Model):
     device: str
     command: str
     repeat: int = Field(default=1, ge=1, le=MAX_REPEAT)
+    hold_ms: int | None = Field(default=None, ge=1, le=MAX_HOLD_MS)  # keep it pressed this long
 
 
 class DelayStep(_Model):

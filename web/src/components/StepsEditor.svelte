@@ -30,6 +30,7 @@
           <option value="" disabled>Choose…</option>
           {#each devices.find((d) => d.id === step.device)?.commands ?? [] as c (c)}<option>{c}</option>{/each}
         </select>
+        {#if step.hold_ms}<span>held {step.hold_ms / 1000} s</span>{/if}
         {#if (step.repeat ?? 1) > 1}<span>×{step.repeat}</span>{/if}
       {:else if step.kind === 'delay'}
         <label>Wait <input type="number" min="0" max={MAX_WAIT_MS / 1000} step="0.1" aria-label="Seconds of step {i + 1}"

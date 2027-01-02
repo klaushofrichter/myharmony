@@ -1,7 +1,7 @@
 // Steps of buttons and screen entries, as the server stores them (config/model.py).
 
 export type Step =
-  | { kind: 'command'; device: string; command: string; repeat?: number }
+  | { kind: 'command'; device: string; command: string; repeat?: number; hold_ms?: number | null }
   | { kind: 'delay'; delay_ms: number }
   | { kind: 'wait_for'; device: string; state: string; equals: string; [more: string]: unknown };
 
@@ -40,7 +40,7 @@ export function movedUp<T>(list: T[], i: number): T[] {
 
 /** True when a remote that only has infrared cannot do all of it, and so gets none of it. */
 export function appOnly(steps: Step[], devices: DeviceInfo[]): boolean {
-  return steps.some((s) => s.kind === 'wait_for' || (s.kind === 'command'
+  return steps.some((s) => s.kind === 'wait_for' || (s.kind === 'command' && !!s.hold_ms) || (s.kind === 'command'
     && !devices.find((d) => d.id === s.device)?.ir_commands.includes(s.command)));
 }
 
@@ -54,7 +54,7 @@ export function complete(steps: Step[]): boolean {
 
 export function inWords(steps: Step[], devices: DeviceInfo[]): string {
   const name = (id: string) => devices.find((d) => d.id === id)?.name ?? id;
-  return steps.map((s) => s.kind === 'command' ? `${name(s.device)} – ${s.command}${(s.repeat ?? 1) > 1 ? ` ×${s.repeat}` : ''}`
+  return steps.map((s) => s.kind === 'command' ? `${name(s.device)} – ${s.command}${s.hold_ms ? ` held for ${s.hold_ms / 1000} s` : ''}${(s.repeat ?? 1) > 1 ? ` ×${s.repeat}` : ''}`
     : s.kind === 'delay' ? `wait ${s.delay_ms / 1000} s`
     : `wait until ${name(s.device)} ${s.state} = ${s.equals}`).join(', ') || 'nothing';
 }
