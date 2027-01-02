@@ -56,4 +56,5 @@ def button_origin(config: Config, activity: str, button: str) -> Origin:
 def repeats_while_held(button: str, steps: list[Step]) -> bool:
     """A held button repeats only when it means one plain command on a repeating button."""
     return (button in REPEATING_BUTTONS and len(steps) == 1
-            and isinstance(steps[0], CommandStep) and steps[0].repeat == 1)
+            and isinstance(steps[0], CommandStep) and steps[0].repeat == 1
+            and steps[0].hold_ms is None)

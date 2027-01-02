@@ -215,6 +215,9 @@ class Executor:
         resend = bool(self.state.loaded)
         plan = plan_switch(self.config, self.state.all(), target, include_extras=not same,
                            resend=resend)
+        for device, wanted in (self.config.activities[target].devices if target else {}).items():
+            if wanted.power == "on" and wanted.input is None:
+                self.state.set(device, input=None)  # may show anything from now on
         result = await self._run(plan)
         if resend:
             result.warnings += [f"{name} was left alone: it has only a power toggle"
@@ -274,6 +277,22 @@ class Executor:
             self._record(at, drv, device, command)
         return native
 
+    async def _hold(self, drv: Driver, device: str, action: dict[str, Any], command: str,
+                    hold_ms: int) -> None:
+        """Press, wait, release: a step that holds a button."""
+        end = time.monotonic() + hold_ms / 1000
+        if await self._hold_start(drv, device, action, command):
+            try:
+                await asyncio.sleep(hold_ms / 1000)
+            finally:
+                await drv.hold_stop(device, action, command=command)
+            return
+        while True:
+            await self._send(drv, device, action, command)
+            if time.monotonic() + self.repeat_interval_ms / 1000 >= end:
+                return
+            await asyncio.sleep(self.repeat_interval_ms / 1000)
+
     def _record(self, at: str, drv: Driver, device: str, command: str,
                 failure: DriverError | None = None) -> None:
         self.sends += 1
@@ -320,7 +339,10 @@ class Executor:
                 else:
                     drv, action = self._resolve(step)
                     for _ in range(step.repeat):
-                        await self._send(drv, step.device, action, step.command)
+                        if step.hold_ms is None:
+                            await self._send(drv, step.device, action, step.command)
+                        else:
+                            await self._hold(drv, step.device, action, step.command, step.hold_ms)
                         sent.append(f"{step.device}.{step.command}")
                         self._remember(step.device, effect_of(
                             planned, self.config.devices[step.device], self.state.get(step.device)))

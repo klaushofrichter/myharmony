@@ -3,7 +3,7 @@
 from conftest import FIX
 
 from myharmony.__main__ import main
-from myharmony.config.model import Config, DelayStep, WaitForStep
+from myharmony.config.model import CommandStep, Config, DelayStep, WaitForStep
 from myharmony.drivers.base import DriverRegistry
 from myharmony.drivers.fake import FakeDriver
 from myharmony.engine.executor import Executor
@@ -55,6 +55,8 @@ def test_describe_other_steps():
     assert describe_step(DelayStep(delay_ms=500)) == "wait 0.5 s"
     w = WaitForStep(device="avr", state="power", equals="on", timeout_ms=4000)
     assert describe_step(w) == "wait until avr power = on (max 4.0 s, then abort)"
+    assert describe_step(CommandStep(device="appletv", command="Menu", hold_ms=1500)) \
+        == "appletv: Menu held for 1.5 s"
 
 
 def test_button_map(basic_raw):

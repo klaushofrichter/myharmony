@@ -32,7 +32,7 @@ The setup:
 - Roles route groups of remote buttons to a device in that activity: volume, channel,
   navigation, transport, numbers, ... (describe_setup lists them and their buttons).
 - Activities can also have on_start steps and per-button sequences. A step is a command
-  {device, command, repeat?}, a delay {delay_ms}, or a wait {device, state, equals,
+  {device, command, repeat?, hold_ms?}, a delay {delay_ms}, or a wait {device, state, equals,
   timeout_ms?}.
 - Global buttons start an activity from anywhere; the target "off" turns everything off.
   off_steps run after everything is switched off.
@@ -45,8 +45,12 @@ How to work:
 - save_activity with mode "create" refuses an existing id; then ask the owner whether to
   change the existing activity or use another name. Renaming keeps the id.
 - If a save says the setup changed meanwhile, call describe_setup again and re-plan.
-- Opening apps (e.g. Netflix on the Apple TV) is not possible yet; it needs the Apple TV
-  network driver. Build the activity (devices, inputs, roles) and say so plainly.
+- Opening an app by its name (e.g. Netflix on the Apple TV) is not possible yet; it needs
+  the Apple TV network driver. Say so plainly. By infrared, a screen entry can open an app
+  by its place on the Apple TV's home screen: hold Menu (hold_ms 1500), wait 2000, hold
+  Menu again, wait 2000, DirectionDown, wait 2000, Menu, wait 1500. That selects the first
+  app, from wherever the Apple TV was. Then move to the app and press Select. It opens the
+  wrong app if the owner rearranges the home screen, and the server cannot see the result.
 - start_activity, press_button and test_command control real devices. Use them only when
   the owner asks to try something.
 
@@ -299,6 +303,15 @@ def build_server(api: Api, archive: Archive | None = None, bridge: list[str] | N
         an existing code. Sends nothing."""
         return await api.call("POST", f"/api/devices/{device}/learn", write=True,
                               json={"command": command, "replace": replace})
+
+    @server.tool(annotations=WRITE)
+    async def use_denon_network(device: str, dry_run: bool = False) -> dict[str, Any]:
+        """Let the server control a Denon or Marantz receiver over the network, for every
+        command it knows by name; infrared codes stay, for remotes and for commands the
+        network lacks. Takes effect once the server is started with MYHARMONY_DENON_HOST;
+        until then it goes on using infrared. Only for the receiver itself. Sends nothing."""
+        return await api.call("POST", f"/api/devices/{device}/denon", write=True,
+                              params=_dry(dry_run))
 
     async def looked_up(search: Any) -> Any:
         try:

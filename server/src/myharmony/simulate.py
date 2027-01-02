@@ -31,7 +31,8 @@ def _seconds(ms: int) -> str:
 def describe_step(step: Step) -> str:
     if isinstance(step, CommandStep):
         times = f" ×{step.repeat}" if step.repeat > 1 else ""
-        return f"{step.device}: {step.command}{times}"
+        held = f" held for {_seconds(step.hold_ms)}" if step.hold_ms else ""
+        return f"{step.device}: {step.command}{held}{times}"
     if isinstance(step, DelayStep):
         return f"wait {_seconds(step.delay_ms)}"
     if isinstance(step, WaitForStep):

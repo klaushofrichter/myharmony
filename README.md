@@ -116,6 +116,19 @@ ways to fill them in, and both can be undone:
 An activity with a missing code sends nothing and says which one is missing. Only a
 missing "off" code of a device the activity doesn't use is skipped, with a warning.
 
+## Denon and Marantz receivers over the network
+
+The server can control the receiver without infrared, and notices when it does not follow. Set
+Network > Network Control to "Always On" in the receiver's menu, give it a fixed address in your
+router, and start the server with:
+
+```bash
+export MYHARMONY_DENON_HOST=<receiver-address>
+```
+
+Then tell Claude *"control the Denon over the network"*. The infrared codes stay in the setup, for
+remotes that have only infrared. Tested with an AVR-X2700H.
+
 ## Configure by talking to Claude
 
 Instead of editing the setup, tell Claude Code what you want, for example
@@ -138,8 +151,9 @@ claude                                                  # in the repo; approve t
 Keep the secret file outside the repo. Changing the setup never sends anything
 to a device. Only `start_activity`, `press_button` and `test_command` do, and Claude Code asks
 before each use; don't allow them permanently unless the server runs in
-simulation mode. Opening apps such as Netflix isn't possible yet: that needs an
-Apple TV network driver.
+simulation mode. Opening an app such as Netflix by its name isn't possible yet: that needs
+an Apple TV network driver. By infrared, a button can open an app by its place on the Apple
+TV's home screen.
 
 The same API works from curl, e.g.:
 

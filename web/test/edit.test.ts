@@ -24,6 +24,7 @@ describe('appOnly', () => {
     ['no infrared code', [mute, { ...mute, command: 'Net' }], true],
     ['a device that is gone', [{ ...mute, device: 'x' }], true],
     ['waiting for a state', [{ kind: 'wait_for', device: 'avr', state: 'power', equals: 'on' }], true],
+    ['holding a button', [{ ...mute, hold_ms: 900 }], true],
     ['nothing', [], false]];
   it.each(cases)('%s', (_, steps, want) => expect(appOnly(steps, devices)).toBe(want));
 });

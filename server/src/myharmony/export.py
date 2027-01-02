@@ -54,6 +54,8 @@ class _Export:
 
     def _step_problem(self, step: Step) -> str | None:
         if isinstance(step, CommandStep):
+            if step.hold_ms is not None:
+                return "the remote cannot hold a button by itself"
             return self._why_not(step.device, step.command)
         return None if isinstance(step, DelayStep) else "the remote cannot wait for a device's state"
 
@@ -61,7 +63,7 @@ class _Export:
         for step in steps:
             if isinstance(step, CommandStep):
                 self.used.setdefault(step.device, set()).add(step.command)
-        return [s.model_dump() for s in steps]
+        return [s.model_dump(exclude={"hold_ms"}) for s in steps]  # never a held one
 
     def _whole(self, where: str, steps: list[Step]) -> list[dict]:
         """All of the steps, or none of them."""

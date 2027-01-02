@@ -71,3 +71,19 @@ async def test_simulation_never_connects(serve, tmp_path, capsys):
             assert await ir_status(app) == {"configured": False}
         assert board.clients == 0 and board.seen == []
     assert "ignored in simulation mode" in capsys.readouterr().err
+
+
+async def test_a_denon_receiver_on_the_network(serve, monkeypatch, capsys):
+    from fake_denon import FakeDenon
+    monkeypatch.delenv("MYHARMONY_DENON_HOST", raising=False)
+    seen = []
+    monkeypatch.setattr("myharmony.api.app.create_app",
+                        lambda *a, drivers, **kw: seen.append([d.name for d in drivers]))
+    serve()
+    async with FakeDenon() as box:
+        assert serve(MYHARMONY_DENON_HOST=f"127.0.0.1:{box.port}")[0] == 0
+        assert box.connections == 0  # only at the first command
+    assert serve(MYHARMONY_DENON_HOST="host:port")[0] == 2
+    assert "MYHARMONY_DENON_HOST" in capsys.readouterr().err
+    serve(MYHARMONY_DENON_HOST="host", MYHARMONY_SIMULATE="1")
+    assert seen == [["esp_ir"], ["esp_ir", "denon_avr"], ["esp_ir"]]

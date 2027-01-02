@@ -73,7 +73,8 @@ def test_devices_carry_their_power_inputs_and_the_timings_in_use(raw):
 @pytest.mark.parametrize("step, reason", [
     ({"device": "ps5", "command": "PowerOn"}, "not sent by infrared"),
     ({"device": "avr", "command": "Mute"}, "no infrared code"),
-    ({"device": "tv", "state": "power", "equals": "on"}, "cannot wait")])
+    ({"device": "tv", "state": "power", "equals": "on"}, "cannot wait"),
+    ({"device": "tv", "command": "VolumeUp", "hold_ms": 900}, "cannot hold")])
 def test_a_sequence_the_remote_cannot_do_is_left_out_as_a_whole(raw, step, reason):
     act = raw["activities"]["watch_appletv"]
     raw["devices"]["avr"]["commands"]["Mute"] = {"esp_ir": {}}

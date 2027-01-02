@@ -407,3 +407,29 @@ async def test_device_used_only_on_a_screen_cannot_be_deleted(client):
     assert r.json()["problems"] == ["device 'spare' is used by activity 'play_ps5' screen 'Apps'"]
     used = (await client.get("/api/devices/spare")).json()["used_by"]
     assert used == ["play_ps5"]
+
+
+async def test_a_receiver_gets_its_network_commands(client):
+    r = await client.post("/api/devices/avr/denon?dry_run=1")
+    assert r.status_code == 200 and not r.json()["saved"]
+    await client.patch("/api/devices/avr", json={"name": "Receiver"})
+    assert (await client.post("/api/devices/avr/denon")).json()["saved"]
+    avr = (await client.get("/api/devices/avr")).json()
+    assert avr["drivers"] == ["denon_avr", "fake"]
+    assert avr["command_mappings"]["InputGame"] == {"fake": {}, "denon_avr": {"send": "SIGAME"}}
+    assert not (await client.post("/api/devices/avr/denon")).json()["saved"]  # already there
+
+
+async def test_only_one_device_is_the_receiver(client):
+    r = await client.post("/api/devices/tv/denon")
+    assert r.json()["notes"] == ["not over the network: InputHdmi2, PowerToggle"]
+    r = await client.post("/api/devices/avr/denon")
+    assert r.status_code == 409 and "'tv' is already" in r.text
+    assert (await client.post("/api/devices/no/denon")).status_code == 404
+
+
+async def test_a_device_without_a_known_command_is_refused(client):
+    await client.put("/api/devices/box", json={
+        "name": "Box", "drivers": ["fake"], "commands": {"Netflix": {"fake": {}}}})
+    r = await client.post("/api/devices/box/denon")
+    assert r.status_code == 422 and "no command" in r.text

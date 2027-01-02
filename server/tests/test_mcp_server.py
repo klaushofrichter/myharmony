@@ -51,7 +51,7 @@ async def test_tools_listed(server):
                      "save_device", "set_global_button", "set_off_steps", "check", "history",
                      "undo", "restore", "start_activity", "press_button", "learn_command",
                      "find_models", "import_codes", "test_command", "save_remote",
-                     "load_remote"}
+                     "load_remote", "use_denon_network"}
     tools = {t.name: t for t in await server.list_tools()}
     assert tools["start_activity"].description.startswith("Controls real devices")
     assert tools["describe_setup"].annotations.read_only_hint is True

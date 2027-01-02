@@ -14,6 +14,7 @@ from myharmony.config.edit import WriteResult, device_uses, devices_used
 from myharmony.config.model import Activity, Config, Device, ir_codes, missing_codes
 from myharmony.config.service import Change, ConfigService, EditError, invalid
 from myharmony.config.store import dump_config_yaml
+from myharmony.drivers.denon_avr import DenonAvrDriver, action_for
 from myharmony.ids import ID_PATTERN
 from myharmony.simulate import check_data
 
@@ -188,6 +189,28 @@ def add_edit_routes(app: FastAPI, service: ConfigService, auth: list) -> None:
             if uses:
                 raise invalid(*uses)
             del raw["devices"][dev_id]
+        return await service.write(change, **write_params(request))
+
+    @app.post("/api/devices/{dev_id}/denon", dependencies=auth)
+    async def control_over_network(dev_id: str, request: Request) -> WriteResult:
+        """A receiver's commands also go over the network, and there first."""
+        def change(raw: dict) -> list[str]:
+            dev = raw["devices"].get(dev_id)
+            if dev is None:
+                raise EditError(404, f"unknown device '{dev_id}'")
+            name = DenonAvrDriver.name
+            for other, its in raw["devices"].items():
+                if other != dev_id and name in its["drivers"]:
+                    raise EditError(409, f"'{other}' is already the receiver on the network")
+            actions = {c: a for c in dev["commands"] if (a := action_for(c))}
+            if not actions:
+                raise invalid(f"'{dev_id}' has no command that a Denon receiver knows")
+            for command, action in actions.items():
+                dev["commands"][command].setdefault(name, action)
+            if name not in dev["drivers"]:
+                dev["drivers"].insert(0, name)
+            others = sorted(set(dev["commands"]) - set(actions))
+            return [f"not over the network: {', '.join(others)}"] if others else []
         return await service.write(change, **write_params(request))
 
     # ---- global buttons, off steps, button names --------------------------------
